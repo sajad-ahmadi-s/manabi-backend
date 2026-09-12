@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/masishta/azmoon-saz-backend/internal/auth"
-	"github.com/masishta/azmoon-saz-backend/internal/exams"
-	"github.com/masishta/azmoon-saz-backend/internal/files"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
 )
 
 // Readiness checks the dependencies needed to serve requests safely.

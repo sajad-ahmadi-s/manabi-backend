@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masishta/azmoon-saz-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
 )
 
 const refreshCookieName = "azmoon_saz_refresh"
