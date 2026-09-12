@@ -6,7 +6,7 @@ Deliver a production-oriented REST API for the Persian-first Azmoon Saz exam pla
 
 ## Scope and Explicit Defaults
 
-This plan implements the MVP described in `azmoon_saz/docs/azmoon_saz_app_plan.md` as a standalone backend at `/Users/masishta/Development/projects/backend`.
+This plan implements the MVP described in `azmoon_saz/docs/azmoon_saz_app_plan.md` as a standalone backend at `/Users/masishta/Development/projects/azmoon_saz_backend`.
 
 The original client plan marks several commercial/product choices unresolved. To avoid silently leaving security-sensitive behavior undefined, this backend will use the following development defaults. Every value is configurable through environment variables or persisted exam settings before production use.
 
