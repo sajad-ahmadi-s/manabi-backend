@@ -1,0 +1,41 @@
+.DEFAULT_GOAL := help
+
+.PHONY: help format test test-race vet lint check run migrate-up migrate-down docker-db-up docker-up docker-down
+
+help:
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
+
+format: ## Format Go source files.
+	gofmt -w $$(find . -name '*.go' -not -path './vendor/*')
+
+test: ## Run unit and integration tests available to the current environment.
+	go test ./...
+
+test-race: ## Run tests with the Go race detector.
+	go test -race ./...
+
+vet: ## Run Go's static analyzer.
+	go vet ./...
+
+lint: ## Run the configured Go linter.
+	golangci-lint run ./...
+
+check: format test test-race vet lint ## Run all local quality gates.
+
+run: ## Start the API against DATABASE_URL.
+	go run ./cmd/api
+
+migrate-up: ## Apply forward PostgreSQL migrations.
+	migrate -path migrations -database "$$DATABASE_URL" up
+
+migrate-down: ## Revert the latest PostgreSQL migration.
+	migrate -path migrations -database "$$DATABASE_URL" down 1
+
+docker-up: ## Start the local PostgreSQL and API containers.
+	docker compose --env-file .env -f deploy/docker-compose.yml up --build
+
+docker-db-up: ## Start only the local PostgreSQL container.
+	docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
+
+docker-down: ## Stop the local development containers.
+	docker compose --env-file .env -f deploy/docker-compose.yml down

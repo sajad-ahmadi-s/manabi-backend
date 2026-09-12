@@ -1,0 +1,109 @@
+// Package httpapi provides the versioned JSON HTTP transport.
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/masishta/azmoon-saz-backend/internal/auth"
+	"github.com/masishta/azmoon-saz-backend/internal/exams"
+	"github.com/masishta/azmoon-saz-backend/internal/files"
+)
+
+// Readiness checks the dependencies needed to serve requests safely.
+type Readiness interface {
+	Ping(context.Context) error
+}
+
+// Dependencies are the explicitly injected transport dependencies.
+type Dependencies struct {
+	Readiness             Readiness
+	Logger                *slog.Logger
+	RequestTimeout        time.Duration
+	MaxConcurrentRequests int
+	AllowedOrigins        []string
+	Authenticator         *auth.Authenticator
+	SecureCookies         bool
+	RefreshCookieSameSite string
+	Exams                 exams.Repository
+	FileStore             files.Store
+}
+
+// NewRouter builds the complete HTTP handler tree.
+func NewRouter(dependencies Dependencies) http.Handler {
+	multiplexer := http.NewServeMux()
+	handlers := handlers{readiness: dependencies.Readiness}
+	multiplexer.HandleFunc("GET /healthz", handlers.health)
+	multiplexer.HandleFunc("GET /readyz", handlers.ready)
+	if dependencies.Authenticator != nil {
+		authHandlers := authenticationHandlers{
+			authenticator:         dependencies.Authenticator,
+			secureCookies:         dependencies.SecureCookies,
+			refreshCookieSameSite: dependencies.RefreshCookieSameSite,
+			attemptRateLimit:      NewRateLimit(10, time.Minute),
+		}
+		multiplexer.HandleFunc("POST /v1/auth/register", authHandlers.register)
+		multiplexer.HandleFunc("POST /v1/auth/login", authHandlers.login)
+		multiplexer.HandleFunc("POST /v1/auth/refresh", authHandlers.refresh)
+		multiplexer.HandleFunc("POST /v1/auth/logout", authHandlers.logout)
+		multiplexer.Handle("GET /v1/me", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.me)))
+	}
+	if dependencies.Exams != nil && dependencies.Authenticator != nil {
+		examHandlers := examHandlers{repository: dependencies.Exams, fileStore: dependencies.FileStore}
+		multiplexer.Handle("GET /v1/exams", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.list)))
+		multiplexer.Handle("POST /v1/exams", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.create)))
+		multiplexer.Handle("GET /v1/exams/{examID}", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.get)))
+		multiplexer.Handle("PATCH /v1/exams/{examID}", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.update)))
+		multiplexer.Handle("PUT /v1/exams/{examID}/answer-key", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.replaceAnswerKey)))
+		multiplexer.Handle("POST /v1/exams/{examID}/publish", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.publish)))
+		multiplexer.Handle("POST /v1/exams/{examID}/cancel", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.cancel)))
+		multiplexer.Handle("POST /v1/exams/{examID}/archive", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.archive)))
+		if dependencies.FileStore != nil {
+			multiplexer.Handle("POST /v1/exams/{examID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.uploadBooklet)))
+		}
+	}
+
+	logger := dependencies.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	requestTimeout := dependencies.RequestTimeout
+	if requestTimeout <= 0 {
+		requestTimeout = 15 * time.Second
+	}
+	maximumConcurrentRequests := dependencies.MaxConcurrentRequests
+	if maximumConcurrentRequests <= 0 {
+		maximumConcurrentRequests = 256
+	}
+	requestRateLimit := NewRateLimit(120, time.Minute)
+
+	return chain(
+		multiplexer,
+		requestID,
+		func(next http.Handler) http.Handler { return recoverPanic(logger, next) },
+		func(next http.Handler) http.Handler { return accessLog(logger, next) },
+		securityHeaders,
+		func(next http.Handler) http.Handler { return cors(dependencies.AllowedOrigins, next) },
+		requestRateLimit.middleware,
+		func(next http.Handler) http.Handler { return concurrent(maximumConcurrentRequests, next) },
+		func(next http.Handler) http.Handler { return timeout(requestTimeout, next) },
+	)
+}
+
+type handlers struct {
+	readiness Readiness
+}
+
+func (handlers handlers) health(responseWriter http.ResponseWriter, _ *http.Request) {
+	writeJSON(responseWriter, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (handlers handlers) ready(responseWriter http.ResponseWriter, request *http.Request) {
+	if handlers.readiness == nil || handlers.readiness.Ping(request.Context()) != nil {
+		writeError(responseWriter, http.StatusServiceUnavailable, "dependency_unavailable", "A required dependency is unavailable.")
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, map[string]string{"status": "ready"})
+}

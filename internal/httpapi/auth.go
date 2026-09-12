@@ -1,0 +1,259 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/masishta/azmoon-saz-backend/internal/auth"
+)
+
+const refreshCookieName = "azmoon_saz_refresh"
+
+type principalContextKey struct{}
+
+type authenticationHandlers struct {
+	authenticator         *auth.Authenticator
+	secureCookies         bool
+	refreshCookieSameSite string
+	attemptRateLimit      *RateLimit
+}
+
+type registerRequest struct {
+	Email       string    `json:"email"`
+	Password    string    `json:"password"`
+	DisplayName string    `json:"display_name"`
+	Role        auth.Role `json:"role"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type sessionResponse struct {
+	Account      auth.Account `json:"account"`
+	AccessToken  string       `json:"access_token"`
+	ExpiresAt    time.Time    `json:"expires_at"`
+	RefreshToken string       `json:"refresh_token,omitempty"`
+}
+
+func (handlers authenticationHandlers) register(responseWriter http.ResponseWriter, request *http.Request) {
+	var body registerRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	if !handlers.allowAttempt("register", request, body.Email) {
+		writeError(responseWriter, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please retry later.")
+		return
+	}
+	session, err := handlers.authenticator.Register(request.Context(), auth.RegisterInput{
+		Email:       body.Email,
+		Password:    body.Password,
+		DisplayName: body.DisplayName,
+		Role:        body.Role,
+	}, requestMetadata(request))
+	if err != nil {
+		writeAuthenticationError(responseWriter, err, false)
+		return
+	}
+	handlers.writeSession(responseWriter, request, session, http.StatusCreated)
+}
+
+func (handlers authenticationHandlers) login(responseWriter http.ResponseWriter, request *http.Request) {
+	var body loginRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	if !handlers.allowAttempt("login", request, body.Email) {
+		writeError(responseWriter, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please retry later.")
+		return
+	}
+	session, err := handlers.authenticator.Login(request.Context(), auth.LoginInput{
+		Email:    body.Email,
+		Password: body.Password,
+	}, requestMetadata(request))
+	if err != nil {
+		writeAuthenticationError(responseWriter, err, true)
+		return
+	}
+	handlers.writeSession(responseWriter, request, session, http.StatusOK)
+}
+
+func (handlers authenticationHandlers) refresh(responseWriter http.ResponseWriter, request *http.Request) {
+	refreshToken, native, err := refreshTokenFromRequest(request)
+	if err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	session, err := handlers.authenticator.Refresh(request.Context(), refreshToken, requestMetadata(request))
+	if err != nil {
+		writeAuthenticationError(responseWriter, err, true)
+		return
+	}
+	handlers.writeSessionForClient(responseWriter, session, http.StatusOK, native)
+}
+
+func (handlers authenticationHandlers) logout(responseWriter http.ResponseWriter, request *http.Request) {
+	refreshToken, native, err := refreshTokenFromRequest(request)
+	if err == nil {
+		if err := handlers.authenticator.Logout(request.Context(), refreshToken, requestMetadata(request)); err != nil {
+			writeAuthenticationError(responseWriter, err, true)
+			return
+		}
+	}
+	if !native {
+		handlers.clearRefreshCookie(responseWriter)
+	}
+	responseWriter.WriteHeader(http.StatusNoContent)
+}
+
+func (handlers authenticationHandlers) me(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := currentAccount(request.Context())
+	if !ok {
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_session", "Authentication is required.")
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, account)
+}
+
+func (handlers authenticationHandlers) allowAttempt(action string, request *http.Request, email string) bool {
+	key := action + ":" + clientIP(request) + ":" + strings.ToLower(strings.TrimSpace(email))
+	return handlers.attemptRateLimit.allow(key, time.Now())
+}
+
+func (handlers authenticationHandlers) writeSession(responseWriter http.ResponseWriter, request *http.Request, session auth.Session, status int) {
+	handlers.writeSessionForClient(responseWriter, session, status, isNativeClient(request))
+}
+
+func (handlers authenticationHandlers) writeSessionForClient(responseWriter http.ResponseWriter, session auth.Session, status int, native bool) {
+	response := sessionResponse{
+		Account:     session.Account,
+		AccessToken: session.AccessToken,
+		ExpiresAt:   session.ExpiresAt,
+	}
+	if native {
+		response.RefreshToken = session.RefreshToken
+	} else {
+		handlers.setRefreshCookie(responseWriter, session.RefreshToken, session.ExpiresAt)
+	}
+	writeJSON(responseWriter, status, response)
+}
+
+func (handlers authenticationHandlers) setRefreshCookie(responseWriter http.ResponseWriter, refreshToken string, expiresAt time.Time) {
+	http.SetCookie(responseWriter, &http.Cookie{
+		Name:     refreshCookieName,
+		Value:    refreshToken,
+		Path:     "/v1/auth",
+		Expires:  expiresAt,
+		MaxAge:   int(time.Until(expiresAt).Seconds()),
+		HttpOnly: true,
+		Secure:   handlers.secureCookies,
+		SameSite: cookieSameSite(handlers.refreshCookieSameSite),
+	})
+}
+
+func (handlers authenticationHandlers) clearRefreshCookie(responseWriter http.ResponseWriter) {
+	http.SetCookie(responseWriter, &http.Cookie{
+		Name:     refreshCookieName,
+		Value:    "",
+		Path:     "/v1/auth",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   handlers.secureCookies,
+		SameSite: cookieSameSite(handlers.refreshCookieSameSite),
+	})
+}
+
+func cookieSameSite(value string) http.SameSite {
+	switch value {
+	case "strict":
+		return http.SameSiteStrictMode
+	case "none":
+		return http.SameSiteNoneMode
+	default:
+		return http.SameSiteLaxMode
+	}
+}
+
+func refreshTokenFromRequest(request *http.Request) (string, bool, error) {
+	if isNativeClient(request) {
+		var body refreshRequest
+		if err := decodeJSON(request, &body); err != nil {
+			return "", true, err
+		}
+		return body.RefreshToken, true, nil
+	}
+	cookie, err := request.Cookie(refreshCookieName)
+	if err != nil {
+		return "", false, err
+	}
+	return cookie.Value, false, nil
+}
+
+func isNativeClient(request *http.Request) bool {
+	return request.Header.Get("X-Client-Type") == "native"
+}
+
+func requestMetadata(request *http.Request) auth.RequestMeta {
+	return auth.RequestMeta{
+		RequestID: RequestID(request.Context()),
+		SourceIP:  clientIP(request),
+		UserAgent: request.UserAgent(),
+	}
+}
+
+func authenticate(authenticator *auth.Authenticator, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+		accessToken, ok := bearerToken(request.Header.Get("Authorization"))
+		if !ok {
+			writeError(responseWriter, http.StatusUnauthorized, "invalid_session", "Authentication is required.")
+			return
+		}
+		account, err := authenticator.Authenticate(request.Context(), accessToken)
+		if err != nil {
+			writeAuthenticationError(responseWriter, err, true)
+			return
+		}
+		contextWithAccount := context.WithValue(request.Context(), principalContextKey{}, account)
+		next.ServeHTTP(responseWriter, request.WithContext(contextWithAccount))
+	})
+}
+
+func bearerToken(header string) (string, bool) {
+	scheme, token, found := strings.Cut(header, " ")
+	if !found || scheme != "Bearer" || token == "" || strings.ContainsAny(token, " \t\r\n") {
+		return "", false
+	}
+	return token, true
+}
+
+func currentAccount(ctx context.Context) (auth.Account, bool) {
+	account, ok := ctx.Value(principalContextKey{}).(auth.Account)
+	return account, ok
+}
+
+func writeAuthenticationError(responseWriter http.ResponseWriter, err error, hideCredentials bool) {
+	switch {
+	case errors.Is(err, auth.ErrEmailAlreadyUsed):
+		writeError(responseWriter, http.StatusConflict, "email_already_used", "An account already uses this email address.")
+	case errors.Is(err, auth.ErrInvalidInput):
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The provided account details are invalid.")
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSession), errors.Is(err, auth.ErrRefreshTokenReuse), errors.Is(err, auth.ErrAccountInactive):
+		message := "Authentication failed."
+		if !hideCredentials {
+			message = "The provided account details are invalid."
+		}
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_session", message)
+	default:
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+	}
+}
