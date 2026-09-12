@@ -45,3 +45,35 @@ func TestLoadRejectsMalformedOrigin(t *testing.T) {
 		t.Fatal("Load() error = nil, want invalid-origin error")
 	}
 }
+
+func TestLoadAdminRequiresCompleteBootstrapPair(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("APP_JWT_SIGNING_KEY", "")
+	t.Setenv("APP_ALLOWED_ORIGINS", "")
+	t.Setenv("APP_ADMIN_SESSION_SECRET", "")
+	t.Setenv("APP_ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+	t.Setenv("APP_ADMIN_BOOTSTRAP_PASSWORD", "")
+
+	if _, err := LoadAdmin(); err == nil {
+		t.Fatal("LoadAdmin() error = nil, want incomplete bootstrap error")
+	}
+}
+
+func TestLoadAdminAcceptsDevelopmentDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("APP_JWT_SIGNING_KEY", "")
+	t.Setenv("APP_ALLOWED_ORIGINS", "")
+	t.Setenv("APP_ADMIN_SESSION_SECRET", "")
+	t.Setenv("APP_ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
+	t.Setenv("APP_ADMIN_BOOTSTRAP_PASSWORD", "AzmoonAdmin2026")
+
+	loaded, err := LoadAdmin()
+	if err != nil {
+		t.Fatalf("LoadAdmin() error = %v", err)
+	}
+	if loaded.HTTPAddress != ":8081" || len(loaded.SessionSigningKey) < 32 {
+		t.Fatalf("LoadAdmin() returned unsafe admin configuration: %#v", loaded)
+	}
+}

@@ -29,5 +29,21 @@ services:
     ports:
       - "8080:8080"
 
+  admin:
+    profiles: ["admin"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgres://azmoon_saz:azmoon_saz@postgres:5432/azmoon_saz?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    entrypoint: ["/usr/local/bin/azmoon-saz-admin"]
+
 volumes:
   postgres-data:

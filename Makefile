@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help format test test-race vet lint check run migrate-up migrate-down docker-db-up docker-up docker-down
+.PHONY: help format test test-race vet lint check run admin migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ check: format test test-race vet lint ## Run all local quality gates.
 run: ## Start the API against DATABASE_URL.
 	go run ./cmd/api
 
+admin: ## Start the internal admin panel against DATABASE_URL.
+	go run ./cmd/admin
+
 migrate-up: ## Apply forward PostgreSQL migrations.
 	migrate -path migrations -database "$$DATABASE_URL" up
 
@@ -33,6 +36,9 @@ migrate-down: ## Revert the latest PostgreSQL migration.
 
 docker-up: ## Start the local PostgreSQL and API containers.
 	docker compose --env-file .env -f deploy/docker-compose.yml up --build
+
+docker-admin: ## Start the internal admin panel container and its dependencies.
+	docker compose --env-file .env -f deploy/docker-compose.yml --profile admin up --build admin
 
 docker-db-up: ## Start only the local PostgreSQL container.
 	docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
