@@ -118,6 +118,10 @@ See [admin_panel.md](admin_panel.md) for the complete admin workflow.
 
 ## Run the API entirely in Docker
 
+Use this mode when you want the API to run in the same Docker network as
+PostgreSQL. Do not run `make run` at the same time: both processes use port
+8080.
+
 The Compose API container uses the internal service hostname `postgres`, not
 `localhost`:
 
@@ -144,17 +148,77 @@ The Compose file mounts the persistent `files-data` volume at
 booklets and descriptive uploads. The image prepares this directory for its
 non-root runtime user.
 
-Run it in the background instead:
+For a detached startup with live API logs, run it in the background:
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml up -d --build api
 docker compose --env-file .env -f deploy/docker-compose.yml logs -f api
 ```
 
+Verify the container and API health from another terminal:
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml ps
+curl http://localhost:8080/healthz
+curl http://localhost:8080/readyz
+```
+
+The API image runs as a non-root user. Its persistent `files-data` volume is
+mounted at `/var/lib/azmoon-saz/files`; keep that mount in place when starting
+the container. If an older local image reports `mkdir /var/lib/azmoon-saz:
+permission denied`, rebuild the image and recreate the API container:
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml down
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build api
+```
+
 Start the admin container when needed:
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml --profile admin up -d --build admin
+```
+
+The Docker admin panel is available at `http://localhost:8081`. It uses the
+same database and storage volume as the API. To follow its logs:
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml logs -f admin
+```
+
+## Build the Go programs without starting them
+
+These commands compile both entry points and place the binaries in `bin/`:
+
+```bash
+mkdir -p bin
+go build -o bin/azmoon-saz-api ./cmd/api
+go build -o bin/azmoon-saz-admin ./cmd/admin
+```
+
+Run the compiled API or admin panel with the same environment variables shown
+above:
+
+```bash
+./bin/azmoon-saz-api
+./bin/azmoon-saz-admin
+```
+
+## If port 8080 or 8081 is already in use
+
+Check which process owns the port before starting another API or admin panel:
+
+```bash
+lsof -nP -iTCP:8080 -sTCP:LISTEN
+lsof -nP -iTCP:8081 -sTCP:LISTEN
+```
+
+Stop the existing `make run`, `make admin`, or Docker service before starting
+the other mode. For Docker, inspect and stop only this project's containers:
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml ps
+docker compose --env-file .env -f deploy/docker-compose.yml down
 ```
 
 ## Stop services
