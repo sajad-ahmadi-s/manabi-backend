@@ -28,6 +28,8 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
+    volumes:
+      - files-data:/var/lib/azmoon-saz/files
 
   admin:
     profiles: ["admin"]
@@ -43,7 +45,10 @@ services:
         condition: service_healthy
     ports:
       - "8081:8081"
+    volumes:
+      - files-data:/var/lib/azmoon-saz/files
     entrypoint: ["/usr/local/bin/azmoon-saz-admin"]
 
 volumes:
   postgres-data:
+  files-data:

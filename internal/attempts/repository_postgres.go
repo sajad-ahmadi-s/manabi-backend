@@ -49,6 +49,23 @@ type Attempt struct {
 	Answers        map[int]int `json:"answers"`
 }
 
+// Summary is the student-safe dashboard representation of an attempt.
+type Summary struct {
+	ID             string     `json:"id"`
+	ExamID         string     `json:"exam_id"`
+	ExamTitle      string     `json:"exam_title"`
+	PublicSlug     string     `json:"public_slug"`
+	ExamType       exams.Type `json:"exam_type"`
+	Status         Status     `json:"status"`
+	StartedAt      time.Time  `json:"started_at"`
+	DeadlineAt     time.Time  `json:"deadline_at"`
+	SubmittedAt    *time.Time `json:"submitted_at,omitempty"`
+	OpensAt        time.Time  `json:"opens_at"`
+	ClosesAt       time.Time  `json:"closes_at"`
+	QuestionCount  int        `json:"question_count"`
+	ResultReleased bool       `json:"result_released"`
+}
+
 // Booklet identifies an already-authorized private PDF object. Storage access
 // remains in the HTTP layer, while this repository owns eligibility checks.
 type Booklet struct {
@@ -61,11 +78,61 @@ type Booklet struct {
 // Repository is the persistence boundary for student main attempts.
 type Repository interface {
 	ResolveExamLink(context.Context, string) (ExamLink, error)
+	ListForStudent(context.Context, string) ([]Summary, error)
 	StartOrRestore(context.Context, string, string, auth.RequestMeta) (Attempt, error)
 	Get(context.Context, string, string) (Attempt, error)
 	OpenBooklet(context.Context, string, string, auth.RequestMeta) (Booklet, error)
 	SaveAnswer(context.Context, string, string, int, int, int, auth.RequestMeta) (Attempt, error)
 	Submit(context.Context, string, string, auth.RequestMeta) (Attempt, error)
+}
+
+func (repository *PostgresRepository) ListForStudent(ctx context.Context, studentID string) ([]Summary, error) {
+	rows, err := repository.pool.Query(ctx, `
+		SELECT attempt.id, attempt.exam_id, exam.title, exam.public_slug, exam.type,
+		       CASE
+		         WHEN attempt.status = 'in_progress' AND attempt.deadline_at <= now() THEN 'timed_out'
+		         ELSE attempt.status
+		       END,
+		       attempt.started_at, attempt.deadline_at, attempt.submitted_at,
+		       exam.opens_at, exam.closes_at, exam.question_count,
+		       (release.exam_id IS NOT NULL)
+		FROM exam_attempts attempt
+		JOIN exams exam ON exam.id = attempt.exam_id
+		LEFT JOIN result_releases release ON release.exam_id = exam.id
+		WHERE attempt.student_id = $1 AND attempt.mode = 'main'
+		ORDER BY attempt.started_at DESC
+	`, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("list student attempts: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]Summary, 0)
+	for rows.Next() {
+		var item Summary
+		if err := rows.Scan(
+			&item.ID,
+			&item.ExamID,
+			&item.ExamTitle,
+			&item.PublicSlug,
+			&item.ExamType,
+			&item.Status,
+			&item.StartedAt,
+			&item.DeadlineAt,
+			&item.SubmittedAt,
+			&item.OpensAt,
+			&item.ClosesAt,
+			&item.QuestionCount,
+			&item.ResultReleased,
+		); err != nil {
+			return nil, fmt.Errorf("scan student attempt summary: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate student attempts: %w", err)
+	}
+	return items, nil
 }
 
 // PostgresRepository uses row locks and database time for every mutable

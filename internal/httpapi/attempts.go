@@ -20,6 +20,19 @@ type attemptHandlers struct {
 	fileStore  files.Store
 }
 
+func (handlers attemptHandlers) listForStudent(responseWriter http.ResponseWriter, request *http.Request) {
+	student, ok := requireStudent(responseWriter, request)
+	if !ok {
+		return
+	}
+	items, err := handlers.repository.ListForStudent(request.Context(), student.ID)
+	if err != nil {
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, map[string]any{"items": items})
+}
+
 type saveAnswerRequest struct {
 	SelectedOption   *int `json:"selected_option"`
 	ExpectedRevision *int `json:"expected_revision"`

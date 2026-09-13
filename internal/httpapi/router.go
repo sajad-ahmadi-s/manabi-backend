@@ -72,6 +72,7 @@ func NewRouter(dependencies Dependencies) http.Handler {
 	}
 	if dependencies.Attempts != nil && dependencies.Authenticator != nil {
 		attemptHandlers := attemptHandlers{repository: dependencies.Attempts, fileStore: dependencies.FileStore}
+		multiplexer.Handle("GET /v1/me/attempts", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.listForStudent)))
 		multiplexer.Handle("GET /v1/exam-links/{slug}", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.resolveExamLink)))
 		multiplexer.Handle("POST /v1/exams/{examID}/attempts/main", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.startOrRestore)))
 		multiplexer.Handle("GET /v1/attempts/{attemptID}", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.get)))
