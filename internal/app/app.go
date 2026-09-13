@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/attempts"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/config"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/database"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/descriptive"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/httpapi"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
 )
 
 // Application owns process-lifetime resources.
@@ -56,6 +59,9 @@ func New(ctx context.Context, configuration config.Config, logger *slog.Logger) 
 		SecureCookies:         configuration.SecureCookies,
 		RefreshCookieSameSite: configuration.RefreshCookieSameSite,
 		Exams:                 exams.NewPostgresRepository(pool.Raw()),
+		Attempts:              attempts.NewPostgresRepository(pool.Raw()),
+		Results:               results.NewPostgresRepository(pool.Raw()),
+		Descriptive:           descriptive.NewPostgresRepository(pool.Raw()),
 		FileStore:             fileStore,
 	})
 	return &Application{

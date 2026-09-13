@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/attempts"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/descriptive"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
 )
 
 // Readiness checks the dependencies needed to serve requests safely.
@@ -28,6 +31,9 @@ type Dependencies struct {
 	SecureCookies         bool
 	RefreshCookieSameSite string
 	Exams                 exams.Repository
+	Attempts              attempts.Repository
+	Results               results.Repository
+	Descriptive           descriptive.Repository
 	FileStore             files.Store
 }
 
@@ -63,6 +69,31 @@ func NewRouter(dependencies Dependencies) http.Handler {
 		if dependencies.FileStore != nil {
 			multiplexer.Handle("POST /v1/exams/{examID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.uploadBooklet)))
 		}
+	}
+	if dependencies.Attempts != nil && dependencies.Authenticator != nil {
+		attemptHandlers := attemptHandlers{repository: dependencies.Attempts, fileStore: dependencies.FileStore}
+		multiplexer.Handle("GET /v1/exam-links/{slug}", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.resolveExamLink)))
+		multiplexer.Handle("POST /v1/exams/{examID}/attempts/main", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.startOrRestore)))
+		multiplexer.Handle("GET /v1/attempts/{attemptID}", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.get)))
+		multiplexer.Handle("GET /v1/attempts/{attemptID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.booklet)))
+		multiplexer.Handle("PUT /v1/attempts/{attemptID}/answers/{questionNumber}", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.saveAnswer)))
+		multiplexer.Handle("POST /v1/attempts/{attemptID}/submit", authenticate(dependencies.Authenticator, http.HandlerFunc(attemptHandlers.submit)))
+	}
+	if dependencies.Descriptive != nil && dependencies.Authenticator != nil && dependencies.FileStore != nil {
+		descriptiveHandlers := descriptiveHandlers{repository: dependencies.Descriptive, fileStore: dependencies.FileStore}
+		multiplexer.Handle("POST /v1/attempts/{attemptID}/images", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.uploadImage)))
+		multiplexer.Handle("DELETE /v1/attempts/{attemptID}/images/{imageID}", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.removeImage)))
+		multiplexer.Handle("POST /v1/attempts/{attemptID}/images/finalize", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.finalize)))
+		multiplexer.Handle("GET /v1/exams/{examID}/descriptive-attempts", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.listForOrganizer)))
+		multiplexer.Handle("GET /v1/attempts/{attemptID}/images/{imageID}", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.openImage)))
+		multiplexer.Handle("GET /v1/attempts/{attemptID}/images", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.listForStudent)))
+		multiplexer.Handle("PUT /v1/attempts/{attemptID}/mark", authenticate(dependencies.Authenticator, http.HandlerFunc(descriptiveHandlers.mark)))
+	}
+	if dependencies.Results != nil && dependencies.Authenticator != nil {
+		resultHandlers := resultHandlers{repository: dependencies.Results}
+		multiplexer.Handle("GET /v1/exams/{examID}/results", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.listForOrganizer)))
+		multiplexer.Handle("POST /v1/exams/{examID}/results/release", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.release)))
+		multiplexer.Handle("GET /v1/attempts/{attemptID}/result", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.getForStudent)))
 	}
 
 	logger := dependencies.Logger

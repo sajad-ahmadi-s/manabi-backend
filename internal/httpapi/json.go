@@ -30,6 +30,7 @@ func decodeJSON(request *http.Request, destination any) error {
 	request.Body = http.MaxBytesReader(nil, request.Body, maximumJSONBodyBytes)
 	decoder := json.NewDecoder(request.Body)
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 	if err := decoder.Decode(destination); err != nil {
 		return decodeError(err)
 	}

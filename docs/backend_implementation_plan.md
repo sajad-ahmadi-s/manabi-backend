@@ -41,8 +41,8 @@ All routes except health and authentication require `Authorization: Bearer <acce
 | Auth | `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/me` | Generic credential errors, password hashing with Argon2id, token rotation/revocation, role immutable by profile update. |
 | Organizer exams | `GET/POST /v1/exams`, `GET/PATCH /v1/exams/{examID}`, `POST /v1/exams/{examID}/publish`, `POST /v1/exams/{examID}/cancel`, `POST /v1/exams/{examID}/archive` | Organizer ownership, immutable opening-time fields, state-transition checks, atomic quota reservation, random public slug. |
 | Booklets and keys | `POST /v1/exams/{examID}/booklet/upload`, `GET /v1/exams/{examID}/booklet`, `PUT /v1/exams/{examID}/answer-key` | Private files, content validation, complete objective key required at publication, no key change after opening. |
-| Exam access and attempts | `GET /v1/exam-links/{slug}`, `POST /v1/exams/{examID}/attempts/main`, `GET /v1/attempts/{attemptID}`, `PUT /v1/attempts/{attemptID}/answers/{questionNumber}`, `POST /v1/attempts/{attemptID}/submit` | Server clock, one main-attempt unique constraint, existing attempt returned on concurrent starts, revision precondition, idempotent submit, strict deadline. |
-| Results | `POST /v1/exams/{examID}/close-reconcile`, `POST /v1/exams/{examID}/finalize`, `GET /v1/exams/{examID}/results`, `GET /v1/exams/{examID}/my-result` | Result embargo at every query, retry-safe scoring, rank snapshot frozen at release, finalization blocked by unsettled/unmarked attempts. |
+| Exam access and attempts | `GET /v1/exam-links/{slug}`, `POST /v1/exams/{examID}/attempts/main`, `GET /v1/attempts/{attemptID}`, `GET /v1/attempts/{attemptID}/booklet`, `PUT /v1/attempts/{attemptID}/answers/{questionNumber}`, `POST /v1/attempts/{attemptID}/submit` | Server clock, one main-attempt unique constraint, existing attempt returned on concurrent starts, revision precondition, idempotent submit, strict deadline, private booklet access. |
+| Results | `GET /v1/exams/{examID}/results`, `POST /v1/exams/{examID}/results/release`, `GET /v1/attempts/{attemptID}/result` | Result embargo at every query, retry-safe scoring, rank snapshot frozen at release, finalization blocked by unsettled attempts. |
 | Descriptive | `POST /v1/attempts/{attemptID}/images/upload`, `DELETE /v1/attempts/{attemptID}/images/{imageID}`, `POST /v1/attempts/{attemptID}/images/finalize`, `PUT /v1/attempts/{attemptID}/mark` | Image ownership and deadline checks, object reservation cleanup, immutable submitted image set, organizer-only marking. |
 | Subscription | `GET /v1/subscription`, `GET /v1/quota` | Organizer-only entitlement and usage; payment-event application remains an authenticated provider webhook extension. |
 
@@ -101,12 +101,14 @@ Important transaction rules:
 ### Phase 4 — Objective participation
 
 - [x] Implement attempt schema constraints and server-authoritative timing/revision rules with boundary tests.
-- [ ] Wire authenticated exam-link, start/restore, answer, submission, timeout-reconciliation, and idempotency routes to PostgreSQL; then run concurrency and authorization integration tests.
+- [x] Wire authenticated exam-link, booklet, start/restore, answer, submission, timeout-reconciliation, and idempotent-submit routes to PostgreSQL.
+- [ ] Run PostgreSQL concurrency and authorization integration tests for the complete attempt flow.
 
 ### Phase 5 — Objective results and release
 
 - [x] Implement protected result/release schema and exact rational scoring/competition-ranking rules with edge-case tests.
-- [ ] Wire close reconciliation, scoring persistence, organizer review, serializable finalization, result APIs, and embargo integration tests to PostgreSQL.
+- [x] Wire close reconciliation during result reads/releases, scoring persistence, organizer review, serializable finalization, result APIs, and release embargo handling.
+- [ ] Run PostgreSQL result-release concurrency and embargo integration tests.
 
 ### Phase 6 — Descriptive attempts and marking
 
