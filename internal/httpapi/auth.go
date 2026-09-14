@@ -37,6 +37,11 @@ type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
 type sessionResponse struct {
 	Account      auth.Account `json:"account"`
 	AccessToken  string       `json:"access_token"`
@@ -123,6 +128,31 @@ func (handlers authenticationHandlers) me(responseWriter http.ResponseWriter, re
 		return
 	}
 	writeJSON(responseWriter, http.StatusOK, account)
+}
+
+func (handlers authenticationHandlers) changePassword(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := currentAccount(request.Context())
+	if !ok {
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_session", "Authentication is required.")
+		return
+	}
+	var body changePasswordRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	if err := handlers.authenticator.ChangePassword(request.Context(), account.ID, body.CurrentPassword, body.NewPassword, requestMetadata(request)); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			writeError(responseWriter, http.StatusUnauthorized, "invalid_credentials", "The current password is incorrect.")
+		case errors.Is(err, auth.ErrInvalidInput):
+			writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The new password does not meet the password policy.")
+		default:
+			writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+		}
+		return
+	}
+	responseWriter.WriteHeader(http.StatusNoContent)
 }
 
 func (handlers authenticationHandlers) allowAttempt(action string, request *http.Request, email string) bool {

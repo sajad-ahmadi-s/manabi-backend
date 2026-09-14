@@ -84,6 +84,43 @@ func (repository *PostgresRepository) AccountByID(ctx context.Context, accountID
 	return account, nil
 }
 
+func (repository *PostgresRepository) ChangePassword(ctx context.Context, accountID, currentPassword, newPassword string, metadata RequestMeta) error {
+	if err := validatePassword(newPassword); err != nil {
+		return ErrInvalidInput
+	}
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin password change: %w", err)
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+	var currentHash string
+	if err := transaction.QueryRow(ctx, `SELECT password_hash FROM accounts WHERE id=$1 AND is_active=TRUE FOR UPDATE`, accountID).Scan(&currentHash); errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidSession
+	} else if err != nil {
+		return fmt.Errorf("load password hash: %w", err)
+	}
+	if !verifyPassword(currentPassword, currentHash) {
+		return ErrInvalidCredentials
+	}
+	newHash, err := hashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE accounts SET password_hash=$2, updated_at=now() WHERE id=$1`, accountID, newHash); err != nil {
+		return fmt.Errorf("update password hash: %w", err)
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL`, accountID); err != nil {
+		return fmt.Errorf("revoke account sessions: %w", err)
+	}
+	if err := recordAudit(ctx, transaction, accountID, "auth.password_changed", "account", accountID, metadata); err != nil {
+		return err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return fmt.Errorf("commit password change: %w", err)
+	}
+	return nil
+}
+
 // CreateSession stores a hashed refresh token and audit event atomically.
 func (repository *PostgresRepository) CreateSession(ctx context.Context, accountID string, token refreshToken, metadata RequestMeta) error {
 	transaction, err := repository.pool.Begin(ctx)

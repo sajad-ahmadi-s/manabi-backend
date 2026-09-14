@@ -92,6 +92,12 @@ func (authenticator *Authenticator) Logout(ctx context.Context, encodedRefreshTo
 	return authenticator.repository.RevokeSession(ctx, hash, metadata)
 }
 
+// ChangePassword verifies the current credential, replaces the password hash,
+// and revokes existing refresh sessions so old devices must authenticate again.
+func (authenticator *Authenticator) ChangePassword(ctx context.Context, accountID, currentPassword, newPassword string, metadata RequestMeta) error {
+	return authenticator.repository.ChangePassword(ctx, accountID, currentPassword, newPassword, metadata)
+}
+
 // Authenticate validates a bearer token and confirms that the account remains active.
 func (authenticator *Authenticator) Authenticate(ctx context.Context, encodedAccessToken string) (Account, error) {
 	principal, err := authenticator.tokens.ParseAccess(encodedAccessToken)
