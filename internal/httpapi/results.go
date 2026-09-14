@@ -64,6 +64,31 @@ func (handlers resultHandlers) exportCSV(responseWriter http.ResponseWriter, req
 		writeResultError(responseWriter, err, "exam")
 		return
 	}
+	format := request.URL.Query().Get("format")
+	if format == "xlsx" {
+		content, err := results.RenderXLSX(result)
+		if err != nil {
+			writeError(responseWriter, http.StatusInternalServerError, "export_failed", "The result export could not be generated.")
+			return
+		}
+		responseWriter.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+		responseWriter.Header().Set("Content-Disposition", `attachment; filename="exam-results.xlsx"`)
+		responseWriter.Header().Set("Cache-Control", "private, no-store")
+		_, _ = responseWriter.Write(content)
+		return
+	}
+	if format == "pdf" {
+		content, err := results.RenderPDF(result)
+		if err != nil {
+			writeError(responseWriter, http.StatusInternalServerError, "export_failed", "The result export could not be generated.")
+			return
+		}
+		responseWriter.Header().Set("Content-Type", "application/pdf")
+		responseWriter.Header().Set("Content-Disposition", `attachment; filename="exam-results.pdf"`)
+		responseWriter.Header().Set("Cache-Control", "private, no-store")
+		_, _ = responseWriter.Write(content)
+		return
+	}
 	responseWriter.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	responseWriter.Header().Set("Content-Disposition", `attachment; filename="exam-results.csv"`)
 	responseWriter.Header().Set("Cache-Control", "private, no-store")

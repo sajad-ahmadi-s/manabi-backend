@@ -51,6 +51,28 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '204': {description: Sessions revoked}
+  /v1/exams/{examID}/results/export:
+    get:
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: examID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, xlsx, pdf]
+            default: csv
+      responses:
+        '200':
+          description: Organizer result export
+          content:
+            text/csv: {}
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
 components:
   securitySchemes:
     bearerAuth:
