@@ -62,6 +62,7 @@ func NewRouter(dependencies Dependencies) http.Handler {
 		multiplexer.Handle("POST /v1/exams", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.create)))
 		multiplexer.Handle("GET /v1/exams/{examID}", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.get)))
 		multiplexer.Handle("PATCH /v1/exams/{examID}", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.update)))
+		multiplexer.Handle("GET /v1/exams/{examID}/answer-key", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.readAnswerKey)))
 		multiplexer.Handle("PUT /v1/exams/{examID}/answer-key", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.replaceAnswerKey)))
 		multiplexer.Handle("POST /v1/exams/{examID}/publish", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.publish)))
 		multiplexer.Handle("POST /v1/exams/{examID}/cancel", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.cancel)))

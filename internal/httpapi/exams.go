@@ -221,6 +221,23 @@ func (handlers examHandlers) replaceAnswerKey(responseWriter http.ResponseWriter
 	responseWriter.WriteHeader(http.StatusNoContent)
 }
 
+func (handlers examHandlers) readAnswerKey(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := requireOrganizer(responseWriter, request)
+	if !ok {
+		return
+	}
+	answers, err := handlers.repository.ReadAnswerKey(request.Context(), account.ID, request.PathValue("examID"))
+	if err != nil {
+		writeExamError(responseWriter, err)
+		return
+	}
+	encoded := make(map[string]int, len(answers))
+	for question, option := range answers {
+		encoded[strconv.Itoa(question)] = option
+	}
+	writeJSON(responseWriter, http.StatusOK, map[string]map[string]int{"answers": encoded})
+}
+
 func (handlers examHandlers) publish(responseWriter http.ResponseWriter, request *http.Request) {
 	account, ok := requireOrganizer(responseWriter, request)
 	if !ok {

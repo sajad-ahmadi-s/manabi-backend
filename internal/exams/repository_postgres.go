@@ -70,6 +70,7 @@ type Repository interface {
 	CreateDraft(context.Context, string, DraftInput) (Exam, error)
 	ListForOrganizer(context.Context, string, bool) ([]Exam, error)
 	GetForOrganizer(context.Context, string, string) (Exam, error)
+	ReadAnswerKey(context.Context, string, string) (map[int]int, error)
 	UpdateDraft(context.Context, string, string, DraftInput) (Exam, error)
 	ReplaceAnswerKey(context.Context, string, string, map[int]int) error
 	Publish(context.Context, string, string) (Exam, error)
@@ -209,6 +210,33 @@ func (repository *PostgresRepository) GetForOrganizer(ctx context.Context, organ
 		return Exam{}, fmt.Errorf("get organizer exam: %w", err)
 	}
 	return exam, nil
+}
+
+// ReadAnswerKey returns the current organizer-owned objective key.
+func (repository *PostgresRepository) ReadAnswerKey(ctx context.Context, organizerID, examID string) (map[int]int, error) {
+	rows, err := repository.pool.Query(ctx, `
+		SELECT key.question_number, key.correct_option
+		FROM exam_answer_keys key
+		JOIN exams exam ON exam.id = key.exam_id
+		WHERE key.exam_id = $1 AND exam.organizer_id = $2
+		ORDER BY key.question_number
+	`, examID, organizerID)
+	if err != nil {
+		return nil, fmt.Errorf("read answer key: %w", err)
+	}
+	defer rows.Close()
+	answers := make(map[int]int)
+	for rows.Next() {
+		var question, option int
+		if err := rows.Scan(&question, &option); err != nil {
+			return nil, fmt.Errorf("scan answer key: %w", err)
+		}
+		answers[question] = option
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate answer key: %w", err)
+	}
+	return answers, nil
 }
 
 // UpdateDraft locks one organizer-owned exam and rejects edits after opening.
