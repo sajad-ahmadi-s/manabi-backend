@@ -17,6 +17,7 @@ import (
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/httpapi"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/subscriptions"
 )
 
 // Application owns process-lifetime resources.
@@ -63,6 +64,7 @@ func New(ctx context.Context, configuration config.Config, logger *slog.Logger) 
 		Results:               results.NewPostgresRepository(pool.Raw()),
 		Descriptive:           descriptive.NewPostgresRepository(pool.Raw()),
 		FileStore:             fileStore,
+		Subscriptions:         subscriptions.NewPostgresRepository(pool.Raw()),
 	})
 	return &Application{
 		Server: &http.Server{

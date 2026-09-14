@@ -13,6 +13,7 @@ import (
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
+	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/subscriptions"
 )
 
 // Readiness checks the dependencies needed to serve requests safely.
@@ -35,6 +36,7 @@ type Dependencies struct {
 	Results               results.Repository
 	Descriptive           descriptive.Repository
 	FileStore             files.Store
+	Subscriptions         subscriptions.Repository
 }
 
 // NewRouter builds the complete HTTP handler tree.
@@ -70,6 +72,10 @@ func NewRouter(dependencies Dependencies) http.Handler {
 		if dependencies.FileStore != nil {
 			multiplexer.Handle("POST /v1/exams/{examID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.uploadBooklet)))
 		}
+	}
+	if dependencies.Subscriptions != nil && dependencies.Authenticator != nil {
+		handlers := subscriptionHandlers{repository: dependencies.Subscriptions}
+		multiplexer.Handle("GET /v1/me/subscription", authenticate(dependencies.Authenticator, http.HandlerFunc(handlers.read)))
 	}
 	if dependencies.Attempts != nil && dependencies.Authenticator != nil {
 		attemptHandlers := attemptHandlers{repository: dependencies.Attempts, fileStore: dependencies.FileStore}
