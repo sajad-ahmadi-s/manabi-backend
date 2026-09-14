@@ -42,6 +42,10 @@ type changePasswordRequest struct {
 	NewPassword     string `json:"new_password"`
 }
 
+type updateProfileRequest struct {
+	DisplayName string `json:"display_name"`
+}
+
 type sessionResponse struct {
 	Account      auth.Account `json:"account"`
 	AccessToken  string       `json:"access_token"`
@@ -150,6 +154,42 @@ func (handlers authenticationHandlers) changePassword(responseWriter http.Respon
 		default:
 			writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
 		}
+		return
+	}
+	responseWriter.WriteHeader(http.StatusNoContent)
+}
+
+func (handlers authenticationHandlers) updateProfile(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := currentAccount(request.Context())
+	if !ok {
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_session", "Authentication is required.")
+		return
+	}
+	var body updateProfileRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	updated, err := handlers.authenticator.UpdateProfile(request.Context(), account.ID, body.DisplayName, requestMetadata(request))
+	if err != nil {
+		if errors.Is(err, auth.ErrInvalidInput) {
+			writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The display name is invalid.")
+			return
+		}
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, updated)
+}
+
+func (handlers authenticationHandlers) revokeAllSessions(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := currentAccount(request.Context())
+	if !ok {
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_session", "Authentication is required.")
+		return
+	}
+	if err := handlers.authenticator.RevokeAllSessions(request.Context(), account.ID, requestMetadata(request)); err != nil {
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
 		return
 	}
 	responseWriter.WriteHeader(http.StatusNoContent)

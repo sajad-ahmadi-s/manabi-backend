@@ -91,6 +91,8 @@ type Repository interface {
 	RotateSession(context.Context, []byte, refreshToken, RequestMeta) (Account, error)
 	RevokeSession(context.Context, []byte, RequestMeta) error
 	ChangePassword(context.Context, string, string, string, RequestMeta) error
+	UpdateProfile(context.Context, string, string, RequestMeta) (Account, error)
+	RevokeAllSessions(context.Context, string, RequestMeta) error
 }
 
 type refreshToken struct {

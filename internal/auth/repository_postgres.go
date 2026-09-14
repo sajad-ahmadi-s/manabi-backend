@@ -121,6 +121,54 @@ func (repository *PostgresRepository) ChangePassword(ctx context.Context, accoun
 	return nil
 }
 
+func (repository *PostgresRepository) UpdateProfile(ctx context.Context, accountID, displayName string, metadata RequestMeta) (Account, error) {
+	displayName = normalizeDisplayName(displayName)
+	if !validDisplayName(displayName) {
+		return Account{}, ErrInvalidInput
+	}
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return Account{}, fmt.Errorf("begin profile update: %w", err)
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+	account, err := scanAccount(transaction.QueryRow(ctx, `
+		UPDATE accounts SET display_name=$2, updated_at=now()
+		WHERE id=$1 AND is_active=TRUE
+		RETURNING id, email::text, display_name, role
+	`, accountID, displayName))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, ErrInvalidSession
+	}
+	if err != nil {
+		return Account{}, fmt.Errorf("update profile: %w", err)
+	}
+	if err := recordAudit(ctx, transaction, accountID, "auth.profile_updated", "account", accountID, metadata); err != nil {
+		return Account{}, err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return Account{}, fmt.Errorf("commit profile update: %w", err)
+	}
+	return account, nil
+}
+
+func (repository *PostgresRepository) RevokeAllSessions(ctx context.Context, accountID string, metadata RequestMeta) error {
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin session revocation: %w", err)
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+	if _, err := transaction.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL`, accountID); err != nil {
+		return fmt.Errorf("revoke sessions: %w", err)
+	}
+	if err := recordAudit(ctx, transaction, accountID, "auth.sessions_revoked", "account", accountID, metadata); err != nil {
+		return err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return fmt.Errorf("commit session revocation: %w", err)
+	}
+	return nil
+}
+
 // CreateSession stores a hashed refresh token and audit event atomically.
 func (repository *PostgresRepository) CreateSession(ctx context.Context, accountID string, token refreshToken, metadata RequestMeta) error {
 	transaction, err := repository.pool.Begin(ctx)

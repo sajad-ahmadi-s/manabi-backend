@@ -58,6 +58,8 @@ func NewRouter(dependencies Dependencies) http.Handler {
 		multiplexer.HandleFunc("POST /v1/auth/logout", authHandlers.logout)
 		multiplexer.Handle("GET /v1/me", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.me)))
 		multiplexer.Handle("PUT /v1/me/password", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.changePassword)))
+		multiplexer.Handle("PATCH /v1/me", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.updateProfile)))
+		multiplexer.Handle("POST /v1/me/sessions/revoke-all", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.revokeAllSessions)))
 	}
 	if dependencies.Exams != nil && dependencies.Authenticator != nil {
 		examHandlers := examHandlers{repository: dependencies.Exams, fileStore: dependencies.FileStore}

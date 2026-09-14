@@ -98,6 +98,14 @@ func (authenticator *Authenticator) ChangePassword(ctx context.Context, accountI
 	return authenticator.repository.ChangePassword(ctx, accountID, currentPassword, newPassword, metadata)
 }
 
+func (authenticator *Authenticator) UpdateProfile(ctx context.Context, accountID, displayName string, metadata RequestMeta) (Account, error) {
+	return authenticator.repository.UpdateProfile(ctx, accountID, displayName, metadata)
+}
+
+func (authenticator *Authenticator) RevokeAllSessions(ctx context.Context, accountID string, metadata RequestMeta) error {
+	return authenticator.repository.RevokeAllSessions(ctx, accountID, metadata)
+}
+
 // Authenticate validates a bearer token and confirms that the account remains active.
 func (authenticator *Authenticator) Authenticate(ctx context.Context, encodedAccessToken string) (Account, error) {
 	principal, err := authenticator.tokens.ParseAccess(encodedAccessToken)
