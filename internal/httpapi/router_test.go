@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,5 +63,26 @@ func TestCORSRejectsUnknownOrigin(t *testing.T) {
 
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestMetricsExposeRequestCounters(t *testing.T) {
+	router := NewRouter(Dependencies{Readiness: readinessStub{}})
+	for range 2 {
+		request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("metrics status = %d, want %d", response.Code, http.StatusOK)
+	}
+	if response.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" {
+		t.Fatalf("metrics content type = %q", response.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(response.Body.String(), "azmoonsaz_http_requests_total") {
+		t.Fatalf("metrics body = %q", response.Body.String())
 	}
 }

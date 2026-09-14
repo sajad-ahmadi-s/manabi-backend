@@ -273,7 +273,7 @@ func (repository *PostgresRepository) ListForOrganizer(ctx context.Context, orga
 func (repository *PostgresRepository) OpenImage(ctx context.Context, accountID string, role auth.Role, attemptID, imageID string) (Image, error) {
 	var image Image
 	query := `
-		SELECT file.id, image.position, file.object_key, file.original_name, file.media_type, file.byte_size, image.frozen_at
+		SELECT image.id, image.position, file.object_key, file.original_name, file.media_type, file.byte_size, image.frozen_at
 		FROM descriptive_answer_images image
 		JOIN files file ON file.id = image.file_id
 		JOIN exam_attempts attempt ON attempt.id = image.attempt_id
@@ -411,7 +411,7 @@ func (repository *PostgresRepository) loadAttempt(ctx context.Context, attemptID
 
 func (repository *PostgresRepository) loadImages(ctx context.Context, attemptID string) ([]Image, error) {
 	rows, err := repository.pool.Query(ctx, `
-		SELECT file.id, image.position, file.object_key, file.original_name, file.media_type, file.byte_size, image.frozen_at
+		SELECT image.id, image.position, file.object_key, file.original_name, file.media_type, file.byte_size, image.frozen_at
 		FROM descriptive_answer_images image JOIN files file ON file.id = image.file_id
 		WHERE image.attempt_id = $1 AND file.state = 'attached' ORDER BY image.position
 	`, attemptID)

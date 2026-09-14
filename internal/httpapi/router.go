@@ -43,9 +43,11 @@ type Dependencies struct {
 // NewRouter builds the complete HTTP handler tree.
 func NewRouter(dependencies Dependencies) http.Handler {
 	multiplexer := http.NewServeMux()
+	metrics := newRequestMetrics()
 	handlers := handlers{readiness: dependencies.Readiness}
 	multiplexer.HandleFunc("GET /healthz", handlers.health)
 	multiplexer.HandleFunc("GET /readyz", handlers.ready)
+	multiplexer.HandleFunc("GET /metrics", metrics.write)
 	if dependencies.Authenticator != nil {
 		passwordResetTokenTTL := dependencies.PasswordResetTokenTTL
 		if passwordResetTokenTTL <= 0 {
@@ -133,6 +135,7 @@ func NewRouter(dependencies Dependencies) http.Handler {
 
 	return chain(
 		multiplexer,
+		metrics.middleware,
 		requestID,
 		func(next http.Handler) http.Handler { return recoverPanic(logger, next) },
 		func(next http.Handler) http.Handler { return accessLog(logger, next) },

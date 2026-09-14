@@ -234,6 +234,9 @@ func (repository *PostgresRepository) GetForStudent(ctx context.Context, student
 		&result.Rank,
 	)
 	if err == nil {
+		result.Score = normalizeDecimal(result.Score)
+		result.MaxScore = normalizeDecimal(result.MaxScore)
+		result.Percentage = normalizeDecimal(result.Percentage)
 		return result, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -617,6 +620,9 @@ func loadStoredExamResults(ctx context.Context, transaction pgx.Tx, exam lockedE
 		); err != nil {
 			return ExamResults{}, fmt.Errorf("scan stored attempt result: %w", err)
 		}
+		result.Score = normalizeDecimal(result.Score)
+		result.MaxScore = normalizeDecimal(result.MaxScore)
+		result.Percentage = normalizeDecimal(result.Percentage)
 		response.Attempts = append(response.Attempts, result)
 	}
 	if err := rows.Err(); err != nil {
@@ -645,4 +651,12 @@ func recordReleaseAudit(ctx context.Context, transaction pgx.Tx, organizerID, ex
 
 func decimalString(value *big.Rat) string {
 	return value.FloatString(8)
+}
+
+func normalizeDecimal(value string) string {
+	parsed, ok := new(big.Rat).SetString(value)
+	if !ok {
+		return value
+	}
+	return decimalString(parsed)
 }

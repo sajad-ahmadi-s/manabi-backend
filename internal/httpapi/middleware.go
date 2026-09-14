@@ -98,6 +98,47 @@ type statusRecorder struct {
 	bytes  int
 }
 
+type requestMetrics struct {
+	mu       sync.Mutex
+	requests uint64
+	byStatus map[int]uint64
+}
+
+func newRequestMetrics() *requestMetrics {
+	return &requestMetrics{byStatus: make(map[int]uint64)}
+}
+
+func (metrics *requestMetrics) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+		recorder := &statusRecorder{ResponseWriter: responseWriter}
+		next.ServeHTTP(recorder, request)
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		metrics.mu.Lock()
+		metrics.requests++
+		metrics.byStatus[status]++
+		metrics.mu.Unlock()
+	})
+}
+
+func (metrics *requestMetrics) write(responseWriter http.ResponseWriter, _ *http.Request) {
+	metrics.mu.Lock()
+	total := metrics.requests
+	statuses := make(map[int]uint64, len(metrics.byStatus))
+	for status, count := range metrics.byStatus {
+		statuses[status] = count
+	}
+	metrics.mu.Unlock()
+	responseWriter.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	_, _ = responseWriter.Write([]byte("# HELP azmoonsaz_http_requests_total Total HTTP requests handled.\n# TYPE azmoonsaz_http_requests_total counter\nazmoonsaz_http_requests_total " + strconv.FormatUint(total, 10) + "\n# HELP azmoonsaz_http_responses_total HTTP responses grouped by status.\n# TYPE azmoonsaz_http_responses_total counter\n"))
+	for status, count := range statuses {
+		line := "azmoonsaz_http_responses_total{status=\"" + strconv.Itoa(status) + "\"} " + strconv.FormatUint(count, 10) + "\n"
+		_, _ = responseWriter.Write([]byte(line))
+	}
+}
+
 func (recorder *statusRecorder) WriteHeader(status int) {
 	if recorder.status == 0 {
 		recorder.status = status
