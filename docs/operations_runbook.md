@@ -25,3 +25,16 @@ the cleanup result so retries are safe.
 Exercise concurrent attempt starts, answer writes, submissions, quota
 reservations, and result release requests. Verify one main attempt, monotonic
 answer revisions, idempotent submissions, and a single released snapshot.
+
+## PostgreSQL integration harness
+
+Start a disposable PostgreSQL instance and run:
+
+```bash
+export INTEGRATION_DATABASE_URL='postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz?sslmode=disable'
+make test-integration
+```
+
+The harness applies every migration, verifies concurrent registration creates
+one account, and verifies concurrent refresh rotates a token exactly once. Use
+a fresh disposable database for each run; the harness never deletes data.

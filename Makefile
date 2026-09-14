@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help format test test-race vet lint check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
+.PHONY: help format test test-integration test-race vet lint check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -10,6 +10,9 @@ format: ## Format Go source files.
 
 test: ## Run unit and integration tests available to the current environment.
 	go test ./...
+
+test-integration: ## Run PostgreSQL concurrency tests against an isolated database.
+	INTEGRATION_DATABASE_URL="$${INTEGRATION_DATABASE_URL:-postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz?sslmode=disable}" go test -tags=integration ./internal/integration -count=1
 
 test-race: ## Run tests with the Go race detector.
 	go test -race ./...
