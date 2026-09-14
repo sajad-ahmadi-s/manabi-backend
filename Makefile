@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help format test test-race vet lint check run admin migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
+.PHONY: help format test test-race vet lint check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -27,6 +27,9 @@ run: ## Start the API against DATABASE_URL.
 
 admin: ## Start the internal admin panel against DATABASE_URL.
 	go run ./cmd/admin
+
+reconcile-files: ## Remove expired reservations and deleted file objects.
+	go run ./cmd/reconcile-files
 
 migrate-up: ## Apply forward PostgreSQL migrations.
 	migrate -path migrations -database "$$DATABASE_URL" up
