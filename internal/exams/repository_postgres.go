@@ -65,6 +65,13 @@ type BookletInput struct {
 	Checksum     [sha256.Size]byte
 }
 
+type OrganizerBooklet struct {
+	ObjectKey    string
+	OriginalName string
+	MediaType    string
+	ByteSize     int64
+}
+
 // Repository is the feature persistence boundary used by HTTP routes.
 type Repository interface {
 	CreateDraft(context.Context, string, DraftInput) (Exam, error)
@@ -77,6 +84,24 @@ type Repository interface {
 	Cancel(context.Context, string, string) error
 	Archive(context.Context, string, string) error
 	AttachBooklet(context.Context, string, string, BookletInput) (string, error)
+	OpenBooklet(context.Context, string, string) (OrganizerBooklet, error)
+}
+
+func (repository *PostgresRepository) OpenBooklet(ctx context.Context, organizerID, examID string) (OrganizerBooklet, error) {
+	var booklet OrganizerBooklet
+	err := repository.pool.QueryRow(ctx, `
+		SELECT file.object_key, file.original_name, file.media_type, file.byte_size
+		FROM exams exam
+		JOIN files file ON file.id = exam.booklet_file_id
+		WHERE (exam.id=$1 OR file.id=$1) AND exam.organizer_id=$2 AND file.state='attached'
+	`, examID, organizerID).Scan(&booklet.ObjectKey, &booklet.OriginalName, &booklet.MediaType, &booklet.ByteSize)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OrganizerBooklet{}, ErrNotFound
+	}
+	if err != nil {
+		return OrganizerBooklet{}, fmt.Errorf("open organizer booklet: %w", err)
+	}
+	return booklet, nil
 }
 
 // AttachBooklet records a verified, non-overwritable object against an editable exam.

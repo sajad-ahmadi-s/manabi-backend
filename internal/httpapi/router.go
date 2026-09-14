@@ -71,6 +71,7 @@ func NewRouter(dependencies Dependencies) http.Handler {
 		multiplexer.Handle("POST /v1/exams/{examID}/archive", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.archive)))
 		if dependencies.FileStore != nil {
 			multiplexer.Handle("POST /v1/exams/{examID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.uploadBooklet)))
+			multiplexer.Handle("GET /v1/exams/{examID}/booklet", authenticate(dependencies.Authenticator, http.HandlerFunc(examHandlers.booklet)))
 		}
 	}
 	if dependencies.Subscriptions != nil && dependencies.Authenticator != nil {

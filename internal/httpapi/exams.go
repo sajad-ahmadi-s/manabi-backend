@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -236,6 +237,34 @@ func (handlers examHandlers) readAnswerKey(responseWriter http.ResponseWriter, r
 		encoded[strconv.Itoa(question)] = option
 	}
 	writeJSON(responseWriter, http.StatusOK, map[string]map[string]int{"answers": encoded})
+}
+
+func (handlers examHandlers) booklet(responseWriter http.ResponseWriter, request *http.Request) {
+	account, ok := requireOrganizer(responseWriter, request)
+	if !ok {
+		return
+	}
+	if handlers.fileStore == nil {
+		writeError(responseWriter, http.StatusServiceUnavailable, "dependency_unavailable", "A required dependency is unavailable.")
+		return
+	}
+	booklet, err := handlers.repository.OpenBooklet(request.Context(), account.ID, request.PathValue("examID"))
+	if err != nil {
+		writeExamError(responseWriter, err)
+		return
+	}
+	content, err := handlers.fileStore.Open(request.Context(), booklet.ObjectKey)
+	if err != nil {
+		writeError(responseWriter, http.StatusInternalServerError, "booklet_unavailable", "The booklet is currently unavailable.")
+		return
+	}
+	defer func() { _ = content.Close() }()
+	responseWriter.Header().Set("Cache-Control", "private, no-store")
+	responseWriter.Header().Set("Content-Type", booklet.MediaType)
+	responseWriter.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": booklet.OriginalName}))
+	responseWriter.Header().Set("Content-Length", strconv.FormatInt(booklet.ByteSize, 10))
+	responseWriter.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(responseWriter, io.LimitReader(content, booklet.ByteSize))
 }
 
 func (handlers examHandlers) publish(responseWriter http.ResponseWriter, request *http.Request) {
