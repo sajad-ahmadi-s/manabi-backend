@@ -26,14 +26,16 @@ const ModeMain = "main"
 // ExamLink is the participant-safe metadata resolved from a published exam
 // code. It deliberately excludes the answer key and organizer identity.
 type ExamLink struct {
-	ID              string     `json:"id"`
-	PublicSlug      string     `json:"public_slug"`
-	Title           string     `json:"title"`
-	Type            exams.Type `json:"type"`
-	QuestionCount   int        `json:"question_count"`
-	OpensAt         time.Time  `json:"opens_at"`
-	ClosesAt        time.Time  `json:"closes_at"`
-	DurationSeconds int        `json:"duration_seconds"`
+	ID                   string     `json:"id"`
+	PublicSlug           string     `json:"public_slug"`
+	Title                string     `json:"title"`
+	Type                 exams.Type `json:"type"`
+	QuestionCount        int        `json:"question_count"`
+	OpensAt              time.Time  `json:"opens_at"`
+	ClosesAt             time.Time  `json:"closes_at"`
+	DurationSeconds      int        `json:"duration_seconds"`
+	PracticeEnabled      bool       `json:"practice_enabled"`
+	PracticeAttemptLimit int        `json:"practice_attempt_limit"`
 }
 
 // Attempt is the participant-safe server snapshot. AnswerRevision is the
@@ -79,7 +81,7 @@ type Booklet struct {
 type Repository interface {
 	ResolveExamLink(context.Context, string) (ExamLink, error)
 	ListForStudent(context.Context, string) ([]Summary, error)
-	StartOrRestore(context.Context, string, string, auth.RequestMeta) (Attempt, error)
+	StartOrRestore(context.Context, string, string, string, auth.RequestMeta) (Attempt, error)
 	Get(context.Context, string, string) (Attempt, error)
 	OpenBooklet(context.Context, string, string, auth.RequestMeta) (Booklet, error)
 	SaveAnswer(context.Context, string, string, int, int, int, auth.RequestMeta) (Attempt, error)
@@ -153,7 +155,7 @@ func (repository *PostgresRepository) ResolveExamLink(ctx context.Context, slug 
 	)
 	err := repository.pool.QueryRow(ctx, `
 		SELECT id, public_slug, title, type, lifecycle, question_count, opens_at,
-		       closes_at, duration_seconds, now()
+		       closes_at, duration_seconds, practice_enabled, practice_attempt_limit, now()
 		FROM exams
 		WHERE public_slug = $1 AND archived_at IS NULL
 	`, slug).Scan(
@@ -166,6 +168,8 @@ func (repository *PostgresRepository) ResolveExamLink(ctx context.Context, slug 
 		&exam.OpensAt,
 		&exam.ClosesAt,
 		&exam.DurationSeconds,
+		&exam.PracticeEnabled,
+		&exam.PracticeAttemptLimit,
 		&databaseNow,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -181,7 +185,10 @@ func (repository *PostgresRepository) ResolveExamLink(ctx context.Context, slug 
 	return exam, nil
 }
 
-func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studentID, examID string, metadata auth.RequestMeta) (Attempt, error) {
+func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studentID, examID, mode string, metadata auth.RequestMeta) (Attempt, error) {
+	if mode != "main" && mode != "practice" {
+		return Attempt{}, ErrUnsupportedExam
+	}
 	transaction, err := repository.pool.Begin(ctx)
 	if err != nil {
 		return Attempt{}, fmt.Errorf("begin attempt start: %w", err)
@@ -189,26 +196,28 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 	defer func() { _ = transaction.Rollback(ctx) }()
 
 	var (
-		examType       exams.Type
-		lifecycle      exams.Lifecycle
-		opensAt        time.Time
-		closesAt       time.Time
-		durationSecond int
-		databaseNow    time.Time
+		examType             exams.Type
+		lifecycle            exams.Lifecycle
+		opensAt              time.Time
+		closesAt             time.Time
+		durationSecond       int
+		practiceEnabled      bool
+		practiceAttemptLimit int
+		databaseNow          time.Time
 	)
 	err = transaction.QueryRow(ctx, `
-		SELECT type, lifecycle, opens_at, closes_at, duration_seconds, now()
+		SELECT type, lifecycle, opens_at, closes_at, duration_seconds, practice_enabled, practice_attempt_limit, now()
 		FROM exams
 		WHERE id = $1 AND archived_at IS NULL
 		FOR UPDATE
-	`, examID).Scan(&examType, &lifecycle, &opensAt, &closesAt, &durationSecond, &databaseNow)
+	`, examID).Scan(&examType, &lifecycle, &opensAt, &closesAt, &durationSecond, &practiceEnabled, &practiceAttemptLimit, &databaseNow)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Attempt{}, ErrNotFound
 	}
 	if err != nil {
 		return Attempt{}, fmt.Errorf("lock attempt exam: %w", err)
 	}
-	existing, found, err := loadAttemptForStudent(ctx, transaction, studentID, examID)
+	existing, found, err := loadAttemptForStudent(ctx, transaction, studentID, examID, mode)
 	if err != nil {
 		return Attempt{}, err
 	}
@@ -222,6 +231,21 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 		}
 		return existing, nil
 	}
+	if mode == "practice" {
+		if !practiceEnabled || practiceAttemptLimit <= 0 {
+			return Attempt{}, ErrQuotaExceeded
+		}
+		var practiceCount int
+		if err := transaction.QueryRow(ctx, `
+			SELECT COUNT(*) FROM exam_attempts
+			WHERE exam_id=$1 AND student_id=$2 AND mode='practice'
+		`, examID, studentID).Scan(&practiceCount); err != nil {
+			return Attempt{}, fmt.Errorf("count practice attempts: %w", err)
+		}
+		if practiceCount >= practiceAttemptLimit {
+			return Attempt{}, ErrQuotaExceeded
+		}
+	}
 
 	effective, err := exams.EffectiveLifecycle(lifecycle, opensAt, closesAt, databaseNow)
 	if err != nil || effective != exams.LifecycleActive {
@@ -230,6 +254,29 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 	deadlineAt, err := DeadlineAt(opensAt, closesAt, databaseNow, time.Duration(durationSecond)*time.Second)
 	if err != nil {
 		return Attempt{}, err
+	}
+
+	if mode == "practice" {
+		var created Attempt
+		err = transaction.QueryRow(ctx, `
+			INSERT INTO exam_attempts (exam_id, student_id, mode, status, deadline_at)
+			VALUES ($1, $2, 'practice', 'in_progress', $3)
+			RETURNING id, exam_id, status, started_at, deadline_at, submitted_at, answer_revision
+		`, examID, studentID, deadlineAt).Scan(
+			&created.ID, &created.ExamID, &created.Status, &created.StartedAt,
+			&created.DeadlineAt, &created.SubmittedAt, &created.AnswerRevision,
+		)
+		if err != nil {
+			return Attempt{}, fmt.Errorf("create practice attempt: %w", err)
+		}
+		created.Answers = map[int]int{}
+		if err := recordAudit(ctx, transaction, studentID, "attempt.practice_started", created.ID, metadata); err != nil {
+			return Attempt{}, err
+		}
+		if err := transaction.Commit(ctx); err != nil {
+			return Attempt{}, fmt.Errorf("commit practice attempt: %w", err)
+		}
+		return created, nil
 	}
 
 	var (
@@ -493,14 +540,14 @@ func (repository *PostgresRepository) Submit(ctx context.Context, studentID, att
 	return attempt, nil
 }
 
-func loadAttemptForStudent(ctx context.Context, transaction pgx.Tx, studentID, examID string) (Attempt, bool, error) {
+func loadAttemptForStudent(ctx context.Context, transaction pgx.Tx, studentID, examID, mode string) (Attempt, bool, error) {
 	var attempt Attempt
 	err := transaction.QueryRow(ctx, `
 		SELECT id, exam_id, status, started_at, deadline_at, submitted_at, answer_revision
 		FROM exam_attempts
-		WHERE exam_id = $1 AND student_id = $2 AND mode = 'main'
+		WHERE exam_id = $1 AND student_id = $2 AND mode = $3
 		FOR UPDATE
-	`, examID, studentID).Scan(
+	`, examID, studentID, mode).Scan(
 		&attempt.ID,
 		&attempt.ExamID,
 		&attempt.Status,

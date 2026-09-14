@@ -164,7 +164,7 @@ func (attemptRepositoryStub) ListForStudent(context.Context, string) ([]attempts
 	return nil, nil
 }
 
-func (attemptRepositoryStub) StartOrRestore(context.Context, string, string, auth.RequestMeta) (attempts.Attempt, error) {
+func (attemptRepositoryStub) StartOrRestore(context.Context, string, string, string, auth.RequestMeta) (attempts.Attempt, error) {
 	return attempts.Attempt{}, nil
 }
 

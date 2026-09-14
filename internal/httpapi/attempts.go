@@ -64,10 +64,19 @@ func (handlers attemptHandlers) startOrRestore(responseWriter http.ResponseWrite
 		writeError(responseWriter, http.StatusNotFound, "exam_not_found", "The requested exam was not found.")
 		return
 	}
+	mode := request.URL.Query().Get("mode")
+	if mode == "" {
+		mode = "main"
+	}
+	if mode != "main" && mode != "practice" {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The attempt mode is invalid.")
+		return
+	}
 	attempt, err := handlers.repository.StartOrRestore(
 		request.Context(),
 		student.ID,
 		request.PathValue("examID"),
+		mode,
 		requestMetadata(request),
 	)
 	if err != nil {
