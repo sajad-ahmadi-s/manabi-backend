@@ -101,6 +101,7 @@ func NewRouter(dependencies Dependencies) http.Handler {
 	if dependencies.Results != nil && dependencies.Authenticator != nil {
 		resultHandlers := resultHandlers{repository: dependencies.Results}
 		multiplexer.Handle("GET /v1/exams/{examID}/results", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.listForOrganizer)))
+		multiplexer.Handle("GET /v1/exams/{examID}/results/export", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.exportCSV)))
 		multiplexer.Handle("POST /v1/exams/{examID}/results/release", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.release)))
 		multiplexer.Handle("GET /v1/attempts/{attemptID}/result", authenticate(dependencies.Authenticator, http.HandlerFunc(resultHandlers.getForStudent)))
 	}

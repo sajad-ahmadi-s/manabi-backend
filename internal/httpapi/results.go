@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"encoding/csv"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
 )
@@ -45,6 +47,46 @@ func (handlers resultHandlers) release(responseWriter http.ResponseWriter, reque
 		return
 	}
 	writeJSON(responseWriter, http.StatusOK, response)
+}
+
+func (handlers resultHandlers) exportCSV(responseWriter http.ResponseWriter, request *http.Request) {
+	organizer, ok := requireOrganizer(responseWriter, request)
+	if !ok {
+		return
+	}
+	examID := request.PathValue("examID")
+	if !validCanonicalUUID(examID) {
+		writeError(responseWriter, http.StatusNotFound, "exam_not_found", "The requested exam was not found.")
+		return
+	}
+	result, err := handlers.repository.ListForOrganizer(request.Context(), organizer.ID, examID)
+	if err != nil {
+		writeResultError(responseWriter, err, "exam")
+		return
+	}
+	responseWriter.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	responseWriter.Header().Set("Content-Disposition", `attachment; filename="exam-results.csv"`)
+	responseWriter.Header().Set("Cache-Control", "private, no-store")
+	writer := csv.NewWriter(responseWriter)
+	if err := writer.Write([]string{"student_id", "student_name", "score", "max_score", "percentage", "correct", "wrong", "unanswered", "rank"}); err != nil {
+		return
+	}
+	for _, attempt := range result.Attempts {
+		if err := writer.Write([]string{
+			attempt.StudentID,
+			attempt.StudentDisplayName,
+			attempt.Score,
+			attempt.MaxScore,
+			attempt.Percentage,
+			strconv.Itoa(attempt.CorrectCount),
+			strconv.Itoa(attempt.WrongCount),
+			strconv.Itoa(attempt.UnansweredCount),
+			strconv.Itoa(attempt.Rank),
+		}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
 }
 
 func (handlers resultHandlers) getForStudent(responseWriter http.ResponseWriter, request *http.Request) {
