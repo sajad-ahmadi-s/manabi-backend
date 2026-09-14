@@ -5,18 +5,25 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
 // Authenticator coordinates secure account and token workflows.
 type Authenticator struct {
-	repository Repository
-	tokens     *Tokens
+	repository  Repository
+	tokens      *Tokens
+	resetSender PasswordResetSender
 }
 
 // NewAuthenticator creates a feature entry point with explicit dependencies.
 func NewAuthenticator(repository Repository, tokens *Tokens) *Authenticator {
 	return &Authenticator{repository: repository, tokens: tokens}
+}
+
+// SetPasswordResetSender configures delivery for password-reset tokens before serving requests.
+func (authenticator *Authenticator) SetPasswordResetSender(sender PasswordResetSender) {
+	authenticator.resetSender = sender
 }
 
 // Register creates an immutable-role account and starts a new session.
@@ -104,6 +111,50 @@ func (authenticator *Authenticator) UpdateProfile(ctx context.Context, accountID
 
 func (authenticator *Authenticator) RevokeAllSessions(ctx context.Context, accountID string, metadata RequestMeta) error {
 	return authenticator.repository.RevokeAllSessions(ctx, accountID, metadata)
+}
+
+// RequestPasswordReset creates a short-lived token without revealing whether
+// an account exists to the HTTP layer.
+func (authenticator *Authenticator) RequestPasswordReset(ctx context.Context, email string, metadata RequestMeta, expiresAt time.Time) error {
+	email = normalizeEmail(email)
+	if validateEmail(email) != nil {
+		return ErrInvalidInput
+	}
+	raw, hash, err := newPasswordResetToken()
+	if err != nil {
+		return err
+	}
+	account, err := authenticator.repository.CreatePasswordReset(ctx, email, hash, expiresAt, metadata)
+	if errors.Is(err, ErrInvalidCredentials) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if authenticator.resetSender == nil {
+		return errors.New("password reset sender is not configured")
+	}
+	return authenticator.resetSender.SendPasswordReset(ctx, account, raw)
+}
+
+// ConfirmPasswordReset consumes a reset token, changes the password, and
+// revokes all existing refresh sessions.
+func (authenticator *Authenticator) ConfirmPasswordReset(ctx context.Context, token, newPassword string, metadata RequestMeta) error {
+	if strings.TrimSpace(token) == "" {
+		return ErrInvalidInput
+	}
+	if err := validatePassword(newPassword); err != nil {
+		return ErrInvalidInput
+	}
+	hash, err := hashPasswordResetToken(token)
+	if err != nil {
+		return ErrInvalidInput
+	}
+	newHash, err := hashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	return authenticator.repository.ConsumePasswordReset(ctx, hash, newHash, metadata)
 }
 
 // Authenticate validates a bearer token and confirms that the account remains active.

@@ -19,6 +19,7 @@ type authenticationHandlers struct {
 	secureCookies         bool
 	refreshCookieSameSite string
 	attemptRateLimit      *RateLimit
+	passwordResetTokenTTL time.Duration
 }
 
 type registerRequest struct {
@@ -44,6 +45,14 @@ type changePasswordRequest struct {
 
 type updateProfileRequest struct {
 	DisplayName string `json:"display_name"`
+}
+
+type passwordResetRequest struct {
+	Email string `json:"email"`
+}
+type passwordResetConfirmRequest struct {
+	Token       string `json:"token"`
+	NewPassword string `json:"new_password"`
 }
 
 type sessionResponse struct {
@@ -95,6 +104,47 @@ func (handlers authenticationHandlers) login(responseWriter http.ResponseWriter,
 		return
 	}
 	handlers.writeSession(responseWriter, request, session, http.StatusOK)
+}
+
+func (handlers authenticationHandlers) requestPasswordReset(responseWriter http.ResponseWriter, request *http.Request) {
+	var body passwordResetRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	if !handlers.allowAttempt("password-reset", request, body.Email) {
+		writeError(responseWriter, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please retry later.")
+		return
+	}
+	err := handlers.authenticator.RequestPasswordReset(request.Context(), body.Email, requestMetadata(request), time.Now().Add(1*time.Hour))
+	if errors.Is(err, auth.ErrInvalidInput) {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The email address is invalid.")
+		return
+	}
+	if err != nil {
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+		return
+	}
+	responseWriter.WriteHeader(http.StatusAccepted)
+}
+
+func (handlers authenticationHandlers) confirmPasswordReset(responseWriter http.ResponseWriter, request *http.Request) {
+	var body passwordResetConfirmRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	err := handlers.authenticator.ConfirmPasswordReset(request.Context(), body.Token, body.NewPassword, requestMetadata(request))
+	switch {
+	case errors.Is(err, auth.ErrInvalidInput):
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "The reset token or new password is invalid.")
+	case errors.Is(err, auth.ErrInvalidSession):
+		writeError(responseWriter, http.StatusUnauthorized, "invalid_token", "The reset token is invalid or expired.")
+	case err != nil:
+		writeError(responseWriter, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
+	default:
+		responseWriter.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (handlers authenticationHandlers) refresh(responseWriter http.ResponseWriter, request *http.Request) {

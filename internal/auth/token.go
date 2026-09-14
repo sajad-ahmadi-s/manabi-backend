@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -108,6 +109,24 @@ func hashRefreshToken(encoded string) ([]byte, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(raw) != 32 {
 		return nil, ErrInvalidSession
+	}
+	hash := sha256.Sum256(raw)
+	return hash[:], nil
+}
+
+func newPasswordResetToken() (string, []byte, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", nil, fmt.Errorf("generate password reset token: %w", err)
+	}
+	hash := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(raw), hash[:], nil
+}
+
+func hashPasswordResetToken(encoded string) ([]byte, error) {
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(encoded))
+	if err != nil || len(raw) != 32 {
+		return nil, ErrInvalidInput
 	}
 	hash := sha256.Sum256(raw)
 	return hash[:], nil

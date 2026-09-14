@@ -42,6 +42,11 @@ type RequestMeta struct {
 	UserAgent string
 }
 
+// PasswordResetSender delivers a one-time reset token to the account owner.
+type PasswordResetSender interface {
+	SendPasswordReset(context.Context, Account, string) error
+}
+
 // RegisterInput contains the required account-registration fields.
 type RegisterInput struct {
 	Email       string
@@ -93,6 +98,8 @@ type Repository interface {
 	ChangePassword(context.Context, string, string, string, RequestMeta) error
 	UpdateProfile(context.Context, string, string, RequestMeta) (Account, error)
 	RevokeAllSessions(context.Context, string, RequestMeta) error
+	CreatePasswordReset(context.Context, string, []byte, time.Time, RequestMeta) (Account, error)
+	ConsumePasswordReset(context.Context, []byte, string, RequestMeta) error
 }
 
 type refreshToken struct {

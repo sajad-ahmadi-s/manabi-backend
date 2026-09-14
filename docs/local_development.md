@@ -98,6 +98,26 @@ Expected health response:
 {"status":"ok"}
 ```
 
+### Password reset delivery
+
+In development, leave the SMTP variables empty. The API logs the one-time
+reset token, which can be entered in the app's reset dialog. For production,
+configure an SMTP relay in `.env`:
+
+```dotenv
+APP_PASSWORD_RESET_BASE_URL=https://app.example.com
+APP_PASSWORD_RESET_TOKEN_TTL=1h
+APP_SMTP_HOST=smtp.example.com
+APP_SMTP_PORT=587
+APP_SMTP_USERNAME=your-smtp-user
+APP_SMTP_PASSWORD=your-smtp-password
+APP_SMTP_FROM=no-reply@example.com
+```
+
+The request endpoint always returns a generic accepted response so account
+existence is not disclosed. Reset tokens are single-use, expire automatically,
+and revoke existing sessions after the password is changed.
+
 ### 5. Start the admin panel (optional)
 
 Open a second terminal and run:

@@ -79,6 +79,12 @@ func (repository *memoryRepository) UpdateProfile(context.Context, string, strin
 func (repository *memoryRepository) RevokeAllSessions(context.Context, string, RequestMeta) error {
 	return nil
 }
+func (repository *memoryRepository) CreatePasswordReset(context.Context, string, []byte, time.Time, RequestMeta) (Account, error) {
+	return repository.credentials.Account, nil
+}
+func (repository *memoryRepository) ConsumePasswordReset(context.Context, []byte, string, RequestMeta) error {
+	return nil
+}
 
 type failingRepository struct{}
 
@@ -113,5 +119,11 @@ func (failingRepository) UpdateProfile(context.Context, string, string, RequestM
 	return Account{}, ErrInvalidSession
 }
 func (failingRepository) RevokeAllSessions(context.Context, string, RequestMeta) error {
+	return ErrInvalidSession
+}
+func (failingRepository) CreatePasswordReset(context.Context, string, []byte, time.Time, RequestMeta) (Account, error) {
+	return Account{}, ErrInvalidSession
+}
+func (failingRepository) ConsumePasswordReset(context.Context, []byte, string, RequestMeta) error {
 	return ErrInvalidSession
 }

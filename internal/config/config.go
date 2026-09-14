@@ -31,6 +31,13 @@ type Config struct {
 	SecureCookies          bool
 	RefreshCookieSameSite  string
 	LogLevel               slog.Level
+	PasswordResetTokenTTL  time.Duration
+	PasswordResetBaseURL   string
+	SMTPHost               string
+	SMTPPort               string
+	SMTPUsername           string
+	SMTPPassword           string
+	SMTPFrom               string
 }
 
 // Load reads configuration from environment variables. Development defaults are
@@ -90,6 +97,15 @@ func Load() (Config, error) {
 	if !strings.HasPrefix(fileStorageDirectory, "/") {
 		return Config{}, fmt.Errorf("APP_FILE_STORAGE_DIRECTORY must be an absolute path")
 	}
+	passwordResetBaseURL := strings.TrimRight(valueOrDefault("APP_PASSWORD_RESET_BASE_URL", "http://localhost:3000"), "/")
+	smtpHost := strings.TrimSpace(os.Getenv("APP_SMTP_HOST"))
+	smtpPort := valueOrDefault("APP_SMTP_PORT", "587")
+	smtpUsername := strings.TrimSpace(os.Getenv("APP_SMTP_USERNAME"))
+	smtpPassword := os.Getenv("APP_SMTP_PASSWORD")
+	smtpFrom := strings.TrimSpace(os.Getenv("APP_SMTP_FROM"))
+	if environment == "production" && (smtpHost == "" || smtpUsername == "" || smtpPassword == "" || smtpFrom == "") {
+		return Config{}, fmt.Errorf("APP_SMTP_HOST, APP_SMTP_USERNAME, APP_SMTP_PASSWORD, and APP_SMTP_FROM are required in production")
+	}
 
 	return Config{
 		Environment:            environment,
@@ -108,6 +124,13 @@ func Load() (Config, error) {
 		SecureCookies:          secureCookies,
 		RefreshCookieSameSite:  cookieSameSite,
 		LogLevel:               logLevel,
+		PasswordResetTokenTTL:  durationOrDefault("APP_PASSWORD_RESET_TOKEN_TTL", time.Hour),
+		PasswordResetBaseURL:   passwordResetBaseURL,
+		SMTPHost:               smtpHost,
+		SMTPPort:               smtpPort,
+		SMTPUsername:           smtpUsername,
+		SMTPPassword:           smtpPassword,
+		SMTPFrom:               smtpFrom,
 	}, nil
 }
 

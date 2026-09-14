@@ -49,6 +49,15 @@ func New(ctx context.Context, configuration config.Config, logger *slog.Logger) 
 			configuration.RefreshTokenTTL,
 		),
 	)
+	if configuration.SMTPHost != "" {
+		authenticator.SetPasswordResetSender(auth.SMTPPasswordResetSender{
+			Host: configuration.SMTPHost, Port: configuration.SMTPPort,
+			Username: configuration.SMTPUsername, Password: configuration.SMTPPassword,
+			From: configuration.SMTPFrom, BaseURL: configuration.PasswordResetBaseURL,
+		})
+	} else {
+		authenticator.SetPasswordResetSender(auth.LoggingPasswordResetSender{Logger: logger})
+	}
 
 	router := httpapi.NewRouter(httpapi.Dependencies{
 		Readiness:             pool,
@@ -59,6 +68,7 @@ func New(ctx context.Context, configuration config.Config, logger *slog.Logger) 
 		Authenticator:         authenticator,
 		SecureCookies:         configuration.SecureCookies,
 		RefreshCookieSameSite: configuration.RefreshCookieSameSite,
+		PasswordResetTokenTTL: configuration.PasswordResetTokenTTL,
 		Exams:                 exams.NewPostgresRepository(pool.Raw()),
 		Attempts:              attempts.NewPostgresRepository(pool.Raw()),
 		Results:               results.NewPostgresRepository(pool.Raw()),

@@ -169,6 +169,77 @@ func (repository *PostgresRepository) RevokeAllSessions(ctx context.Context, acc
 	return nil
 }
 
+func (repository *PostgresRepository) CreatePasswordReset(ctx context.Context, email string, tokenHash []byte, expiresAt time.Time, metadata RequestMeta) (Account, error) {
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return Account{}, fmt.Errorf("begin password reset creation: %w", err)
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+	account, err := scanAccount(transaction.QueryRow(ctx, `
+		SELECT id, email::text, display_name, role
+		FROM accounts WHERE email=$1 AND is_active=TRUE
+	`, email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return Account{}, fmt.Errorf("load password reset account: %w", err)
+	}
+	if _, err := transaction.Exec(ctx, `DELETE FROM password_reset_tokens WHERE account_id=$1 AND used_at IS NULL`, account.ID); err != nil {
+		return Account{}, fmt.Errorf("replace password reset tokens: %w", err)
+	}
+	if _, err := transaction.Exec(ctx, `
+		INSERT INTO password_reset_tokens (account_id, token_hash, expires_at, created_ip, user_agent)
+		VALUES ($1, $2, $3, $4, $5)
+	`, account.ID, tokenHash, expiresAt, auditIP(metadata), auditUserAgent(metadata)); err != nil {
+		return Account{}, fmt.Errorf("insert password reset token: %w", err)
+	}
+	if err := recordAudit(ctx, transaction, "", "auth.password_reset_requested", "account", account.ID, metadata); err != nil {
+		return Account{}, err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return Account{}, fmt.Errorf("commit password reset creation: %w", err)
+	}
+	return account, nil
+}
+
+func (repository *PostgresRepository) ConsumePasswordReset(ctx context.Context, tokenHash []byte, newPasswordHash string, metadata RequestMeta) error {
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin password reset confirmation: %w", err)
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+	var tokenID, accountID string
+	var expiresAt time.Time
+	if err := transaction.QueryRow(ctx, `
+		SELECT id, account_id, expires_at FROM password_reset_tokens
+		WHERE token_hash=$1 AND used_at IS NULL FOR UPDATE
+	`, tokenHash).Scan(&tokenID, &accountID, &expiresAt); errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidSession
+	} else if err != nil {
+		return fmt.Errorf("load password reset token: %w", err)
+	}
+	if !expiresAt.After(time.Now()) {
+		return ErrInvalidSession
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE accounts SET password_hash=$2, updated_at=now() WHERE id=$1 AND is_active=TRUE`, accountID, newPasswordHash); err != nil {
+		return fmt.Errorf("update reset password: %w", err)
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE password_reset_tokens SET used_at=now() WHERE id=$1`, tokenID); err != nil {
+		return fmt.Errorf("consume password reset token: %w", err)
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL`, accountID); err != nil {
+		return fmt.Errorf("revoke reset sessions: %w", err)
+	}
+	if err := recordAudit(ctx, transaction, accountID, "auth.password_reset_completed", "account", accountID, metadata); err != nil {
+		return err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return fmt.Errorf("commit password reset confirmation: %w", err)
+	}
+	return nil
+}
+
 // CreateSession stores a hashed refresh token and audit event atomically.
 func (repository *PostgresRepository) CreateSession(ctx context.Context, accountID string, token refreshToken, metadata RequestMeta) error {
 	transaction, err := repository.pool.Begin(ctx)

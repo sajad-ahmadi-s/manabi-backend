@@ -31,6 +31,7 @@ type Dependencies struct {
 	Authenticator         *auth.Authenticator
 	SecureCookies         bool
 	RefreshCookieSameSite string
+	PasswordResetTokenTTL time.Duration
 	Exams                 exams.Repository
 	Attempts              attempts.Repository
 	Results               results.Repository
@@ -46,14 +47,21 @@ func NewRouter(dependencies Dependencies) http.Handler {
 	multiplexer.HandleFunc("GET /healthz", handlers.health)
 	multiplexer.HandleFunc("GET /readyz", handlers.ready)
 	if dependencies.Authenticator != nil {
+		passwordResetTokenTTL := dependencies.PasswordResetTokenTTL
+		if passwordResetTokenTTL <= 0 {
+			passwordResetTokenTTL = time.Hour
+		}
 		authHandlers := authenticationHandlers{
 			authenticator:         dependencies.Authenticator,
 			secureCookies:         dependencies.SecureCookies,
 			refreshCookieSameSite: dependencies.RefreshCookieSameSite,
 			attemptRateLimit:      NewRateLimit(10, time.Minute),
+			passwordResetTokenTTL: passwordResetTokenTTL,
 		}
 		multiplexer.HandleFunc("POST /v1/auth/register", authHandlers.register)
 		multiplexer.HandleFunc("POST /v1/auth/login", authHandlers.login)
+		multiplexer.HandleFunc("POST /v1/auth/password-reset/request", authHandlers.requestPasswordReset)
+		multiplexer.HandleFunc("POST /v1/auth/password-reset/confirm", authHandlers.confirmPasswordReset)
 		multiplexer.HandleFunc("POST /v1/auth/refresh", authHandlers.refresh)
 		multiplexer.HandleFunc("POST /v1/auth/logout", authHandlers.logout)
 		multiplexer.Handle("GET /v1/me", authenticate(dependencies.Authenticator, http.HandlerFunc(authHandlers.me)))
