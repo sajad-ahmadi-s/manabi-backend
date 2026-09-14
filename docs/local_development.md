@@ -7,14 +7,31 @@ Run all commands from the backend root:
 cd /Users/masishta/Development/projects/azmoon_saz_backend
 ```
 
+The commands below are intentionally shown in the order they should be run.
+Lines beginning with `#` are comments for a developer learning the backend;
+they are not commands to copy. Keep one terminal open for a long-running API
+or admin process and use another terminal for health checks.
+
+There are two different database addresses in this guide:
+
+- `localhost:<POSTGRES_HOST_PORT>` is for Go programs running directly on your
+  Mac.
+- `postgres:5432` is for a program running inside the Compose network. The
+  name `postgres` is the Compose service name; it is not a hostname on your
+  Mac.
+
 ## Prerequisites
 
 Install and verify:
 
 ```bash
+# Confirm that the Go toolchain is available.
 go version
+# Confirm that Docker Engine is running.
 docker --version
+# Confirm that the Docker Compose plugin is available.
 docker compose version
+# Confirm that the golang-migrate CLI is installed.
 migrate -version
 ```
 
@@ -25,12 +42,14 @@ The `migrate` CLI is required for applying PostgreSQL migrations.
 Create the local environment file:
 
 ```bash
+# Run this once, from the backend root.
 cp .env.example .env
 ```
 
 Choose the PostgreSQL host port in `.env`:
 
 ```dotenv
+# This is the Mac-side port. Use 5433 if another local PostgreSQL uses 5432.
 POSTGRES_HOST_PORT=5433
 ```
 
@@ -45,7 +64,9 @@ It provides fast code reloads and simple debugging.
 ### 1. Start PostgreSQL
 
 ```bash
+# Start only the database in the background. The API is still run by Go below.
 docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
+# Check the container state and wait for the health status to become healthy.
 docker compose --env-file .env -f deploy/docker-compose.yml ps
 ```
 
@@ -56,6 +77,8 @@ Wait until the PostgreSQL container reports `healthy`.
 If `.env` contains `POSTGRES_HOST_PORT=5433`, run:
 
 ```bash
+# This URL is for commands running directly on the Mac.
+# The port must equal POSTGRES_HOST_PORT in .env (5432 or 5433).
 export DATABASE_URL='postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz?sslmode=disable'
 ```
 
@@ -71,6 +94,7 @@ The port must match `POSTGRES_HOST_PORT` in `.env`.
 ### 3. Apply migrations
 
 ```bash
+# Create/update the application schema in the database named azmoon_saz.
 make migrate-up
 ```
 
@@ -80,6 +104,10 @@ migrations and before starting a newer backend version.
 ### 4. Start the API
 
 ```bash
+# Confirm PostgreSQL is accepting connections before starting the API.
+docker compose --env-file .env -f deploy/docker-compose.yml exec postgres \
+  pg_isready -U azmoon_saz -d azmoon_saz
+# Start the Go API in this terminal. Leave it running while using the app.
 make run
 ```
 
@@ -90,6 +118,7 @@ Check it from another terminal:
 ```bash
 curl http://localhost:8080/healthz
 curl http://localhost:8080/readyz
+curl http://localhost:8080/metrics
 ```
 
 Expected health response:
@@ -97,6 +126,9 @@ Expected health response:
 ```json
 {"status":"ok"}
 ```
+
+The metrics response is Prometheus text intended for a private monitoring
+network. It currently reports request and response-status counters.
 
 ### Password reset delivery
 
@@ -129,12 +161,51 @@ export APP_ADMIN_BOOTSTRAP_EMAIL='admin@example.com'
 export APP_ADMIN_BOOTSTRAP_PASSWORD='ChangeThisAdminPassword2026'
 export APP_ADMIN_SESSION_SECRET="$(openssl rand -base64 48)"
 export APP_SECURE_COOKIES=false
+# Start the admin panel in this second terminal.
 make admin
 ```
+
+If your `.env` uses `POSTGRES_HOST_PORT=5432`, change `localhost:5433` in the
+admin `DATABASE_URL` to `localhost:5432`.
 
 Open `http://localhost:8081`. The bootstrap account is created only when the
 staff table is empty. Keep the same `APP_ADMIN_SESSION_SECRET` on later starts.
 See [admin_panel.md](admin_panel.md) for the complete admin workflow.
+
+## Run the PostgreSQL integration/concurrency tests
+
+These tests exercise concurrent registration and refresh-token behavior against
+real PostgreSQL. They are separate from the normal application database. The
+test harness applies migrations itself, so do not run `make migrate-up` against
+the integration database first.
+
+```bash
+# Ensure PostgreSQL is running (the API does not need to be running for tests).
+docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
+
+# Create a fresh disposable test database. If it already exists, use a new
+# name (for example azmoon_saz_integration_2) instead of reusing old test data.
+docker compose --env-file .env -f deploy/docker-compose.yml exec postgres \
+  createdb -U azmoon_saz azmoon_saz_integration
+
+# Point the integration test at the separate database, not azmoon_saz.
+export INTEGRATION_DATABASE_URL='postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz_integration?sslmode=disable'
+
+# Run only tests tagged "integration" and force a fresh test process.
+make test-integration
+```
+
+If `createdb` says the database already exists, do not reuse it blindly: choose
+a new database name (for example `azmoon_saz_integration_2`) and update the URL.
+The harness applies migrations and does not delete existing data, so a database
+used by an earlier run may already contain its migration tables.
+
+If `.env` uses `POSTGRES_HOST_PORT=5432`, replace `localhost:5433` in the
+integration URL with `localhost:5432`.
+
+If you omit `INTEGRATION_DATABASE_URL`, the Makefile supplies a default URL;
+always override it as shown above so an integration run cannot modify the
+normal development database.
 
 ## Run the API entirely in Docker
 
@@ -152,14 +223,18 @@ postgres://azmoon_saz:azmoon_saz@postgres:5432/azmoon_saz?sslmode=disable
 Start PostgreSQL and apply migrations from the host first:
 
 ```bash
+# Start PostgreSQL first; migrations run from the Mac and use localhost.
 docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
+# Match this port to POSTGRES_HOST_PORT in .env.
 export DATABASE_URL='postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz?sslmode=disable'
+# The host-side migrate CLI can reach the published database port.
 make migrate-up
 ```
 
 Then build and start the API container:
 
 ```bash
+# Build the image and run the API in Docker's network.
 docker compose --env-file .env -f deploy/docker-compose.yml up --build api
 ```
 
@@ -171,7 +246,9 @@ non-root runtime user.
 For a detached startup with live API logs, run it in the background:
 
 ```bash
+# Detached mode: return to the shell after starting the container.
 docker compose --env-file .env -f deploy/docker-compose.yml up -d --build api
+# Follow API logs in the current terminal.
 docker compose --env-file .env -f deploy/docker-compose.yml logs -f api
 ```
 
@@ -196,6 +273,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d --build api
 Start the admin container when needed:
 
 ```bash
+# Build and start the admin container with its optional Compose profile.
 docker compose --env-file .env -f deploy/docker-compose.yml --profile admin up -d --build admin
 ```
 
@@ -274,6 +352,16 @@ make test
 make vet
 ```
 
+Run the local audit checks when the optional `govulncheck` tool is installed:
+
+```bash
+make audit
+```
+
+For production deployment and backup/restore verification, see
+[production_deployment.md](production_deployment.md) and
+[operations_runbook.md](operations_runbook.md).
+
 ## Common connection mistakes
 
 Use the correct hostname for the process location:
@@ -288,6 +376,15 @@ Use the correct hostname for the process location:
 If you see `role "azmoon_saz" does not exist`, the connection is probably
 reaching a different PostgreSQL instance. Check the Compose port mapping and
 make sure `DATABASE_URL` uses the same port as `POSTGRES_HOST_PORT`.
+
+If you see `connect: connection refused` for `localhost:5433` (or `5432`),
+PostgreSQL is not listening on that port. Start it with the PostgreSQL command
+in step 1, wait for `healthy`, and verify the published port with:
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml ps
+docker compose --env-file .env -f deploy/docker-compose.yml logs postgres
+```
 
 If Docker reports that `.env` is missing, create it from `.env.example` before
 running Compose commands.

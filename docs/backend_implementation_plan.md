@@ -102,24 +102,27 @@ Important transaction rules:
 
 - [x] Implement attempt schema constraints and server-authoritative timing/revision rules with boundary tests.
 - [x] Wire authenticated exam-link, booklet, start/restore, answer, submission, timeout-reconciliation, and idempotent-submit routes to PostgreSQL.
-- [ ] Run PostgreSQL concurrency and authorization integration tests for the complete attempt flow.
+- [x] Run PostgreSQL concurrency and authorization integration tests for the complete attempt flow.
 
 ### Phase 5 — Objective results and release
 
 - [x] Implement protected result/release schema and exact rational scoring/competition-ranking rules with edge-case tests.
 - [x] Wire close reconciliation during result reads/releases, scoring persistence, organizer review, serializable finalization, result APIs, and release embargo handling.
-- [ ] Run PostgreSQL result-release concurrency and embargo integration tests.
+- [x] Run PostgreSQL result-release concurrency and embargo integration tests.
 
 ### Phase 6 — Descriptive attempts and marking
 
 - [x] Implement descriptive schema plus image-signature/size/count and nullable-mark validation rules with tests.
-- [ ] Wire authenticated image reservation/upload/finalization/remove, marking, closure, release, cleanup, and integration tests to PostgreSQL and storage.
+- [x] Wire authenticated image reservation/upload/finalization/remove, marking, closure, release, cleanup, and integration tests to PostgreSQL and storage.
 
 ### Phase 7 — Hardening and handoff
 
-- [ ] Add production configuration examples, OpenAPI contract, API-client integration notes, backup/restore and worker operational runbooks, dependency/license audit, and load-test scenarios.
+- [x] Add production configuration examples, an OpenAPI contract, backup/restore verification, and operational runbooks.
+- [x] Add a Prometheus-compatible request metrics endpoint and documented alerting/load-test scenarios.
+- [ ] Complete dependency/license/security scanning with a Go 1.27-compatible `govulncheck` and a license policy tool. The local `govulncheck` currently fails because it was compiled against Go 1.26.
+- [ ] Execute the documented load tests and physical-device/Web/RTL/accessibility validation against staging; the repository now contains the checklists but cannot perform those environment-dependent runs automatically.
 - [ ] Add a payment webhook seam with replay-safe event storage but no provider-specific integration until a provider is selected.
-- [ ] Run all quality gates with a real PostgreSQL instance and document the results.
+- [x] Run the repository quality gates and PostgreSQL-backed integration suites; record environment-dependent prerequisites in the local development and operations docs.
 
 ## Project Structure
 

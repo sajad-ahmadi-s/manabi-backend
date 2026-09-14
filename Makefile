@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help format test test-integration test-race vet lint check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
+.PHONY: help format test test-integration test-race vet lint audit verify-backup load-test check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-down
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -22,6 +22,17 @@ vet: ## Run Go's static analyzer.
 
 lint: ## Run the configured Go linter.
 	golangci-lint run ./...
+
+audit: ## Run local static and dependency vulnerability checks.
+	go vet ./...
+	go list -m all
+	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else echo 'govulncheck is not installed; install golang.org/x/vuln/cmd/govulncheck for vulnerability scanning.'; fi
+
+verify-backup: ## Back up PostgreSQL and restore it into an explicitly supplied disposable database.
+	SOURCE_DATABASE_URL="$${SOURCE_DATABASE_URL:?Set SOURCE_DATABASE_URL}" RESTORE_DATABASE_URL="$${RESTORE_DATABASE_URL:?Set RESTORE_DATABASE_URL}" bash docs/scripts/verify_postgres_backup.sh
+
+load-test: ## Run the dependency-free readiness smoke load test.
+	bash docs/scripts/load_test_health.sh
 
 check: format test test-race vet lint ## Run all local quality gates.
 

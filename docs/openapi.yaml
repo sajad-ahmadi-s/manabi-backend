@@ -2,92 +2,186 @@ openapi: 3.0.3
 info:
   title: Azmoon Saz API
   version: 1.0.0
-  description: Authenticated exam authoring, participation, and results API.
+  description: Authenticated exam authoring, participation, descriptive answers, and result release API.
 servers:
   - url: http://localhost:8080
+    description: Local development
+  - url: https://api.example.com
+    description: Production placeholder
+tags:
+  - {name: health}
+  - {name: authentication}
+  - {name: profile}
+  - {name: exams}
+  - {name: attempts}
+  - {name: descriptive}
+  - {name: results}
+  - {name: subscription}
 paths:
   /healthz:
     get:
-      responses:
-        '200': {description: Healthy}
+      tags: [health]
+      operationId: health
+      responses: {'200': {description: Healthy, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}}
   /readyz:
     get:
-      responses:
-        '200': {description: Ready}
+      tags: [health]
+      operationId: readiness
+      responses: {'200': {description: Ready}, '503': {description: Dependency unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}}
+  /metrics:
+    get:
+      tags: [health]
+      operationId: metrics
+      responses: {'200': {description: Prometheus text metrics, content: {text/plain: {schema: {type: string}}}}}
+  /v1/auth/register:
+    post:
+      tags: [authentication]
+      operationId: register
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterRequest'}}}}
+      responses: {'201': {description: Account created, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}, '400': {description: Invalid request}, '409': {description: Account already exists}}
+  /v1/auth/login:
+    post:
+      tags: [authentication]
+      operationId: login
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
+      responses: {'200': {description: Authenticated, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}, '401': {description: Invalid credentials}}
+  /v1/auth/refresh:
+    post:
+      tags: [authentication]
+      operationId: refresh
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RefreshRequest'}}}}
+      responses: {'200': {description: Rotated session, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}, '401': {description: Invalid session}}
+  /v1/auth/logout:
+    post:
+      tags: [authentication]
+      operationId: logout
+      security: [{bearerAuth: []}]
+      responses: {'204': {description: Session revoked}, '401': {description: Authentication required}}
   /v1/auth/password-reset/request:
     post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasswordResetRequest'
-      responses:
-        '202': {description: Request accepted without account disclosure}
-        '400': {description: Invalid email}
+      tags: [authentication]
+      operationId: requestPasswordReset
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequest'}}}}
+      responses: {'202': {description: Request accepted without account disclosure}, '400': {description: Invalid email}}
   /v1/auth/password-reset/confirm:
     post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasswordResetConfirmRequest'
-      responses:
-        '204': {description: Password changed}
-        '400': {description: Invalid request}
-        '401': {description: Invalid or expired token}
+      tags: [authentication]
+      operationId: confirmPasswordReset
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetConfirmRequest'}}}}
+      responses: {'204': {description: Password changed}, '400': {description: Invalid request}, '401': {description: Invalid or expired token}}
   /v1/me:
     get:
+      tags: [profile]
+      operationId: getProfile
       security: [{bearerAuth: []}]
-      responses:
-        '200': {description: Current account}
+      responses: {'200': {description: Current account, content: {application/json: {schema: {$ref: '#/components/schemas/Account'}}}}, '401': {description: Authentication required}}
     patch:
+      tags: [profile]
+      operationId: updateProfile
       security: [{bearerAuth: []}]
-      responses:
-        '200': {description: Updated account}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProfileUpdateRequest'}}}}
+      responses: {'200': {description: Updated account}, '400': {description: Invalid request}}
+  /v1/me/password:
+    put:
+      tags: [profile]
+      operationId: changePassword
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChangeRequest'}}}}
+      responses: {'204': {description: Password changed}, '400': {description: Invalid request}, '401': {description: Invalid credentials}}
   /v1/me/sessions/revoke-all:
     post:
+      tags: [profile]
+      operationId: revokeAllSessions
       security: [{bearerAuth: []}]
-      responses:
-        '204': {description: Sessions revoked}
-  /v1/exams/{examID}/results/export:
+      responses: {'204': {description: Sessions revoked}}
+  /v1/me/subscription:
     get:
+      tags: [subscription]
+      operationId: getSubscription
       security: [{bearerAuth: []}]
-      parameters:
-        - name: examID
-          in: path
-          required: true
-          schema: {type: string, format: uuid}
-        - name: format
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [csv, xlsx, pdf]
-            default: csv
-      responses:
-        '200':
-          description: Organizer result export
-          content:
-            text/csv: {}
-            application/pdf: {}
-            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+      responses: {'200': {description: Subscription and usage, content: {application/json: {schema: {$ref: '#/components/schemas/Subscription'}}}}, '404': {description: Subscription not found}}
+  /v1/exams:
+    get:
+      tags: [exams]
+      operationId: listExams
+      security: [{bearerAuth: []}]
+      parameters: [{name: include_archived, in: query, schema: {type: boolean, default: false}}]
+      responses: {'200': {description: Organizer exams}}
+    post:
+      tags: [exams]
+      operationId: createExam
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ExamRequest'}}}}
+      responses: {'201': {description: Draft created}, '400': {description: Invalid exam}}
+  /v1/exams/{examID}:
+    parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}]
+    get: {tags: [exams], operationId: getExam, security: [{bearerAuth: []}], responses: {'200': {description: Exam}, '404': {description: Exam not found}}}
+    patch: {tags: [exams], operationId: updateExam, security: [{bearerAuth: []}], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ExamRequest'}}}}, responses: {'200': {description: Updated exam}, '409': {description: Invalid lifecycle state}}}
+  /v1/exams/{examID}/answer-key:
+    parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}]
+    get: {tags: [exams], operationId: getAnswerKey, security: [{bearerAuth: []}], responses: {'200': {description: Answer key}}}
+    put: {tags: [exams], operationId: replaceAnswerKey, security: [{bearerAuth: []}], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AnswerKeyRequest'}}}}, responses: {'204': {description: Answer key saved}, '400': {description: Invalid answer key}}}
+  /v1/exams/{examID}/booklet:
+    parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}]
+    post: {tags: [exams], operationId: uploadBooklet, security: [{bearerAuth: []}], requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [booklet], properties: {booklet: {type: string, format: binary}}}}}}, responses: {'201': {description: Booklet attached}, '400': {description: Invalid PDF}}}
+    get: {tags: [exams], operationId: downloadBooklet, security: [{bearerAuth: []}], responses: {'200': {description: Private PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}, '404': {description: Booklet not found}}}
+  /v1/exams/{examID}/publish:
+    post: {tags: [exams], operationId: publishExam, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Published exam}, '409': {description: Publication rejected}}}
+  /v1/exams/{examID}/cancel:
+    post: {tags: [exams], operationId: cancelExam, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Cancelled exam}}}
+  /v1/exams/{examID}/archive:
+    post: {tags: [exams], operationId: archiveExam, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Archived exam}}}
+  /v1/me/attempts:
+    get: {tags: [attempts], operationId: listMyAttempts, security: [{bearerAuth: []}], responses: {'200': {description: Student attempts}}}
+  /v1/exam-links/{slug}:
+    get: {tags: [attempts], operationId: resolveExamLink, security: [{bearerAuth: []}], parameters: [{name: slug, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Active exam link}, '404': {description: Exam not found}}}
+  /v1/exams/{examID}/attempts/main:
+    post: {tags: [attempts], operationId: startMainAttempt, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Existing or new attempt}, '201': {description: New attempt}}}
+  /v1/attempts/{attemptID}:
+    get: {tags: [attempts], operationId: getAttempt, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Attempt snapshot}}}
+  /v1/attempts/{attemptID}/booklet:
+    get: {tags: [attempts], operationId: getAttemptBooklet, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Private PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}}}
+  /v1/attempts/{attemptID}/answers/{questionNumber}:
+    put: {tags: [attempts], operationId: saveAnswer, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}, {name: questionNumber, in: path, required: true, schema: {type: integer}}], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AnswerRequest'}}}}, responses: {'200': {description: Updated attempt}, '409': {description: Revision or deadline conflict}}}
+  /v1/attempts/{attemptID}/submit:
+    post: {tags: [attempts], operationId: submitAttempt, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Submitted attempt}, '409': {description: Deadline conflict}}}
+  /v1/attempts/{attemptID}/images:
+    get: {tags: [descriptive], operationId: listAnswerImages, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Image metadata list}}}
+    post: {tags: [descriptive], operationId: uploadAnswerImage, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [image], properties: {image: {type: string, format: binary}}}}}}, responses: {'201': {description: Image attached}, '400': {description: Invalid image}}}
+  /v1/attempts/{attemptID}/images/{imageID}:
+    get: {tags: [descriptive], operationId: openAnswerImage, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}, {name: imageID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Private image, content: {'image/*': {schema: {type: string, format: binary}}}}}}
+    delete: {tags: [descriptive], operationId: removeAnswerImage, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}, {name: imageID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Image removed}}}
+  /v1/attempts/{attemptID}/images/finalize:
+    post: {tags: [descriptive], operationId: finalizeAnswerImages, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Submitted descriptive attempt}}}
+  /v1/exams/{examID}/descriptive-attempts:
+    get: {tags: [descriptive], operationId: listDescriptiveAttempts, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Organizer attempt list}}}
+  /v1/attempts/{attemptID}/mark:
+    put: {tags: [descriptive], operationId: markDescriptiveAttempt, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MarkRequest'}}}}, responses: {'200': {description: Mark saved}, '409': {description: Results not ready}}}
+  /v1/exams/{examID}/results:
+    get: {tags: [results], operationId: listResults, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Preview or released results}, '409': {description: Results not ready}}}
+  /v1/exams/{examID}/results/release:
+    post: {tags: [results], operationId: releaseResults, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Immutable release}, '409': {description: Results not ready}}}
+  /v1/exams/{examID}/results/export:
+    get: {tags: [results], operationId: exportResults, security: [{bearerAuth: []}], parameters: [{name: examID, in: path, required: true, schema: {type: string, format: uuid}}, {name: format, in: query, schema: {type: string, enum: [csv, xlsx, pdf], default: csv}}], responses: {'200': {description: Organizer export, content: {text/csv: {}, application/pdf: {}, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}}}}}
+  /v1/attempts/{attemptID}/result:
+    get: {tags: [results], operationId: getStudentResult, security: [{bearerAuth: []}], parameters: [{name: attemptID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Released student result}, '409': {description: Results pending}}}
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
-    PasswordResetRequest:
-      type: object
-      required: [email]
-      properties:
-        email: {type: string, format: email}
-    PasswordResetConfirmRequest:
-      type: object
-      required: [token, new_password]
-      properties:
-        token: {type: string}
-        new_password: {type: string, minLength: 12}
+    Status: {type: object, properties: {status: {type: string}}}
+    Error: {type: object, properties: {error: {type: object, properties: {code: {type: string}, message: {type: string}}}}}
+    Account: {type: object, properties: {id: {type: string, format: uuid}, email: {type: string, format: email}, display_name: {type: string}, role: {type: string, enum: [organizer, student]}}}
+    Session: {type: object, properties: {access_token: {type: string}, refresh_token: {type: string}, account: {$ref: '#/components/schemas/Account'}}}
+    RegisterRequest: {type: object, required: [email, password, display_name, role], properties: {email: {type: string, format: email}, password: {type: string, format: password}, display_name: {type: string}, role: {type: string, enum: [organizer, student]}}}
+    LoginRequest: {type: object, required: [email, password], properties: {email: {type: string, format: email}, password: {type: string, format: password}}}
+    RefreshRequest: {type: object, required: [refresh_token], properties: {refresh_token: {type: string}}}
+    PasswordResetRequest: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+    PasswordResetConfirmRequest: {type: object, required: [token, new_password], properties: {token: {type: string}, new_password: {type: string, format: password}}}
+    PasswordChangeRequest: {type: object, required: [current_password, new_password], properties: {current_password: {type: string, format: password}, new_password: {type: string, format: password}}}
+    ProfileUpdateRequest: {type: object, required: [display_name], properties: {display_name: {type: string}}}
+    ExamRequest: {type: object, required: [title, type, question_count, opens_at, closes_at, duration_seconds], properties: {title: {type: string}, type: {type: string, enum: [multiple_choice, descriptive]}, question_count: {type: integer}, opens_at: {type: string, format: date-time}, closes_at: {type: string, format: date-time}, duration_seconds: {type: integer}, negative_mark_numerator: {type: integer}, negative_mark_denominator: {type: integer}, practice_enabled: {type: boolean}, practice_attempt_limit: {type: integer}}}
+    AnswerKeyRequest: {type: object, required: [answers], properties: {answers: {type: object, additionalProperties: {type: integer}}}}
+    AnswerRequest: {type: object, required: [option, revision], properties: {option: {type: integer, minimum: 0, maximum: 3}, revision: {type: integer, minimum: 0}}}
+    MarkRequest: {type: object, properties: {score: {type: string}, feedback: {type: string}}}
+    Subscription: {type: object, properties: {status: {type: string}, storage_bytes: {type: integer}, storage_limit_bytes: {type: integer}}}
