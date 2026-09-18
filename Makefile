@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help format test test-integration test-race vet lint audit verify-backup load-test check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-all-up docker-down
+.PHONY: help format test test-integration test-race vet lint audit verify-backup load-test check run admin reconcile-files migrate-up migrate-down docker-db-up docker-up docker-admin docker-migrate docker-all-up docker-down
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -57,7 +57,12 @@ docker-up: ## Start the local PostgreSQL and API containers.
 docker-admin: ## Start the internal admin panel container and its dependencies.
 	docker compose --env-file .env -f deploy/docker-compose.yml --profile admin up --build admin
 
-docker-all-up: ## Start PostgreSQL, the API, and the admin panel in the background.
+docker-migrate: ## Apply database migrations through a temporary Docker container.
+	docker compose --env-file .env -f deploy/docker-compose.yml --profile migrate run --rm migrate
+
+docker-all-up: ## Migrate and start PostgreSQL, the API, and the admin panel in the background.
+	docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
+	docker compose --env-file .env -f deploy/docker-compose.yml --profile migrate run --rm migrate
 	docker compose --env-file .env -f deploy/docker-compose.yml --profile admin up -d --build
 
 docker-db-up: ## Start only the local PostgreSQL container.

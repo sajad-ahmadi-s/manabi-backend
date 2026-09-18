@@ -15,6 +15,20 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
 
+  migrate:
+    profiles: ["migrate"]
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ../migrations:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database
+      - postgres://azmoon_saz:azmoon_saz@postgres:5432/azmoon_saz?sslmode=disable
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ..
