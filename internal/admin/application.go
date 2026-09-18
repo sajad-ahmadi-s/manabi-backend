@@ -103,7 +103,7 @@ func newHandler(database *gorm.DB, configuration config.AdminConfig, logger *slo
 		MaxRetryCount(5).
 		NoForgetPasswordLink(true).
 		SessionMaxAge(int((8 * time.Hour).Seconds())).
-		TOTP(true, qorlogin.TOTPConfig{Issuer: "Azmoon Saz Administration"}).
+		TOTP(false).
 		HomeURLFunc(func(_ *http.Request, _ any) string { return "/" })
 	profile := adminlogin.NewProfileBuilder(func(ctx context.Context) (*adminlogin.Profile, error) {
 		event := web.MustGetEventContext(ctx)

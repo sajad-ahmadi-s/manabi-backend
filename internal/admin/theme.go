@@ -18,23 +18,17 @@ const adminThemeCSS = `
 html, body, #vt-app { background: var(--azmoon-background); color: var(--azmoon-ink); }
 #vt-app > .v-card { background: var(--azmoon-background); }
 
-.azmoon-brand { min-width: 0; padding: 4px 2px; }
+.azmoon-brand { flex-wrap: nowrap; min-width: 0; padding: 4px 2px; }
 .azmoon-brand__mark {
-  align-items: center;
-  background: linear-gradient(135deg, #1d4ed8, #0f766e);
-  border-radius: 10px;
-  box-shadow: 0 8px 18px rgb(29 78 216 / 22%);
-  color: #fff;
   display: inline-flex;
-  font-size: 12px;
-  font-weight: 800;
-  height: 34px;
-  justify-content: center;
-  letter-spacing: .06em;
-  width: 34px;
+  flex: 0 0 auto;
+  height: 36px;
+  width: 36px;
 }
-.azmoon-brand__title { color: #172554; font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
-.azmoon-brand__subtitle { color: #64748b; font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-top: 2px; text-transform: uppercase; }
+.azmoon-brand__mark svg { display: block; height: 100%; width: 100%; }
+.azmoon-brand__copy { flex: 0 0 auto; min-width: max-content; }
+.azmoon-brand__title { color: #172554; font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; word-break: normal; }
+.azmoon-brand__subtitle { color: #64748b; font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-top: 2px; text-transform: uppercase; white-space: nowrap; word-break: normal; }
 
 #vt-app .v-navigation-drawer > .v-card {
   background: linear-gradient(180deg, #ffffff 0%, #f6f9ff 100%);
@@ -119,11 +113,20 @@ func injectAdminTheme(event *web.EventContext) {
 
 func adminBrand(_ *web.EventContext) h.HTMLComponent {
 	return h.Div(
-		h.Div(h.Text("AZ")).Class("azmoon-brand__mark"),
+		h.Div(h.RawHTML(`
+<svg viewBox="0 0 200 200" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="100" cy="100" r="100" fill="#2563eb"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="butt" stroke-linejoin="round" stroke-width="9">
+    <path d="M83 112C16 112 14 28 74 28H180"/>
+    <path d="M83 87C49 87 52 53 75 53H153"/>
+    <path d="M117 88C184 88 186 172 126 172H20"/>
+    <path d="M117 113C151 113 148 147 125 147H47"/>
+  </g>
+</svg>`)).Class("azmoon-brand__mark"),
 		h.Div(
 			h.Div(h.Text("Azmoon Saz")).Class("azmoon-brand__title"),
 			h.Div(h.Text("Operations")).Class("azmoon-brand__subtitle"),
-		),
+		).Class("azmoon-brand__copy"),
 	).Class("azmoon-brand d-flex align-center ga-3")
 }
 

@@ -58,7 +58,7 @@ Docker and the admin panel directly on your Mac.
    ```
 
 5. Open [http://localhost:8081](http://localhost:8081), sign in using the
-   bootstrap credentials, and enroll in TOTP when prompted.
+   bootstrap credentials.
 
 For later local starts, set the database URL, the same session secret, and
 the cookie setting again. Do not set the bootstrap pair again.
@@ -112,7 +112,7 @@ application image deliberately contains only the API and admin binaries.
    ```
 
 4. Open [http://localhost:8081](http://localhost:8081) and complete the first
-   sign-in and TOTP enrollment.
+   sign-in.
 
 `make docker-admin` keeps the container logs attached to your terminal. Press
 `Ctrl+C` to stop it. To run it in the background, use:

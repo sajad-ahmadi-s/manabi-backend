@@ -27,7 +27,7 @@ func (role StaffRole) Valid() bool {
 }
 
 // StaffUser is deliberately independent from the mobile application's account
-// table. QOR5's embedded credentials provide password login, lockout, and TOTP.
+// table. QOR5's embedded credentials provide password login and lockout.
 type StaffUser struct {
 	ID uint `gorm:"column:id;primaryKey"`
 	qorlogin.UserPass
