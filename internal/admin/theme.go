@@ -124,7 +124,7 @@ func adminBrand(_ *web.EventContext) h.HTMLComponent {
   </g>
 </svg>`)).Class("azmoon-brand__mark"),
 		h.Div(
-			h.Div(h.Text("Azmoon Saz")).Class("azmoon-brand__title"),
+			h.Div(h.Text("Manabi")).Class("azmoon-brand__title"),
 			h.Div(h.Text("Operations")).Class("azmoon-brand__subtitle"),
 		).Class("azmoon-brand__copy"),
 	).Class("azmoon-brand d-flex align-center ga-3")
@@ -133,7 +133,7 @@ func adminBrand(_ *web.EventContext) h.HTMLComponent {
 func adminHome() h.HTMLComponent {
 	return h.Div(
 		h.Div(h.Text("INTERNAL ADMINISTRATION")).Class("azmoon-home__eyebrow"),
-		h.H1("Operate Azmoon Saz with confidence").Class("azmoon-home__title"),
+		h.H1("Manabi administration").Class("azmoon-home__title"),
 		h.P(h.Text("Manage staff access, organizer accounts, subscriptions, and operational records from one protected workspace.")).Class("azmoon-home__lead"),
 		h.Div(
 			h.Div(

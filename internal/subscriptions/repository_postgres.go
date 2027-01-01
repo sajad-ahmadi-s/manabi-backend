@@ -44,9 +44,11 @@ func (repository *PostgresRepository) Read(ctx context.Context, organizerID stri
 		SELECT organizer_id, status, period_starts_at, period_ends_at,
 		       active_exam_limit, main_participant_limit, publication_limit,
 		       storage_limit_bytes,
-		       COALESCE((SELECT COUNT(*) FROM quota_reservations WHERE organizer_id=$1 AND kind='active_exam' AND status='active'), 0),
-		       COALESCE((SELECT SUM(quantity) FROM quota_reservations WHERE organizer_id=$1 AND kind='main_participant' AND status='active'), 0),
-		       COALESCE((SELECT SUM(quantity) FROM quota_reservations WHERE organizer_id=$1 AND kind='publication' AND status='active'), 0),
+		       COALESCE((SELECT COUNT(*) FROM exams WHERE organizer_id=$1 AND lifecycle IN ('scheduled','active')), 0),
+		       COALESCE((SELECT SUM(quantity) FROM quota_reservations WHERE organizer_id=$1 AND kind='main_participant' AND status='active'
+		                 AND created_at>=subscriptions.period_starts_at AND created_at<subscriptions.period_ends_at), 0),
+		       COALESCE((SELECT SUM(quantity) FROM quota_reservations WHERE organizer_id=$1 AND kind='publication' AND status='active'
+		                 AND created_at>=subscriptions.period_starts_at AND created_at<subscriptions.period_ends_at), 0),
 		       COALESCE((SELECT SUM(byte_size) FROM files WHERE owner_id=$1 AND state IN ('attached','verified')), 0)
 		FROM subscriptions
 		WHERE organizer_id=$1

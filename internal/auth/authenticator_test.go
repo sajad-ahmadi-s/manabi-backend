@@ -23,6 +23,9 @@ func TestRegisterCreatesSessionWithImmutableRole(t *testing.T) {
 	if session.Account.Email != "organizer@example.com" || session.Account.Role != RoleOrganizer {
 		t.Fatalf("Register() account = %#v", session.Account)
 	}
+	if !session.RefreshExpiresAt.After(session.ExpiresAt) {
+		t.Fatal("expected refresh expiry after access expiry")
+	}
 	if session.AccessToken == "" || session.RefreshToken == "" || !repository.sessionCreated {
 		t.Fatal("Register() did not issue and persist a complete session")
 	}

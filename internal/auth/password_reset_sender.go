@@ -19,7 +19,7 @@ type SMTPPasswordResetSender struct {
 
 func (sender SMTPPasswordResetSender) SendPasswordReset(_ context.Context, account Account, token string) error {
 	link := sender.BaseURL + "/reset-password?token=" + token
-	body := fmt.Sprintf("To: %s\r\nSubject: Azmoon Saz password reset\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nReset your password using this link:\n%s\n", account.Email, link)
+	body := fmt.Sprintf("To: %s\r\nSubject: Manabi password reset\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nReset your password using this link:\n%s\n", account.Email, link)
 	return smtp.SendMail(sender.Host+":"+sender.Port, smtp.PlainAuth("", sender.Username, sender.Password, sender.Host), sender.From, []string{account.Email}, []byte(body))
 }
 

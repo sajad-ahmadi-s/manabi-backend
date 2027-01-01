@@ -62,6 +62,9 @@ func ValidatePublication(publication Publication, now time.Time) error {
 	if publication.Type == TypeDescriptive && publication.AnswerKeyQuestionCount != 0 {
 		return ErrInvalidExam
 	}
+	if publication.Type == TypeDescriptive && (publication.PracticeEnabled || publication.PracticeAttemptLimit != 0 || publication.NegativeMarkNumerator != 0) {
+		return ErrInvalidExam
+	}
 	if publication.PracticeEnabled != (publication.PracticeAttemptLimit > 0) {
 		return ErrInvalidExam
 	}

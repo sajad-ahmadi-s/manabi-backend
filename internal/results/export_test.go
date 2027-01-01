@@ -19,3 +19,9 @@ func TestRenderExportsProduceReadableDocuments(t *testing.T) {
 		t.Fatalf("RenderPDF() error=%v, invalid PDF payload", err)
 	}
 }
+
+func TestPrintableLabel(t *testing.T) {
+	if printableLabel("سارا", "[name in XLSX]") != "[name in XLSX]" || printableLabel("Student B", "") != "Student B" {
+		t.Fatal("unexpected printable name")
+	}
+}

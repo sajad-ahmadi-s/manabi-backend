@@ -14,9 +14,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/descriptive"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/descriptive"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
 )
 
 type descriptiveHandlers struct {

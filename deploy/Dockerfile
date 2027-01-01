@@ -1,4 +1,4 @@
-FROM golang:1.27.1-alpine AS build
+FROM golang:1.27.5-alpine AS build
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -8,6 +8,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/api ./c
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/admin ./cmd/admin
 
 FROM alpine:3.22
+
+RUN apk --no-cache upgrade
 
 RUN addgroup -S azmoon && adduser -S -G azmoon -u 10001 azmoon
 RUN mkdir -p /var/lib/azmoon-saz/files \

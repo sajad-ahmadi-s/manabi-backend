@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.dump
+**/*.bak
+**/*.sql.gz
+.DS_Store
+tmp
+var

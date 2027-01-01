@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/attempts"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/descriptive"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/subscriptions"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/attempts"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/descriptive"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/results"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/subscriptions"
 )
 
 // Readiness checks the dependencies needed to serve requests safely.

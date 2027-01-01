@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/results"
 )
 
 func TestResultReleaseRequiresOrganizer(t *testing.T) {

@@ -86,7 +86,7 @@ func (authenticator *Authenticator) Refresh(ctx context.Context, encodedRefreshT
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{Account: account, AccessToken: accessToken, RefreshToken: encodedNextToken, ExpiresAt: expiresAt}, nil
+	return Session{Account: account, AccessToken: accessToken, RefreshToken: encodedNextToken, RefreshExpiresAt: nextToken.ExpiresAt, ExpiresAt: expiresAt}, nil
 }
 
 // Logout revokes a session when the supplied refresh token is valid. It is
@@ -185,7 +185,7 @@ func (authenticator *Authenticator) startSession(ctx context.Context, account Ac
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{Account: account, AccessToken: accessToken, RefreshToken: encodedRefreshToken, ExpiresAt: expiresAt}, nil
+	return Session{Account: account, AccessToken: accessToken, RefreshToken: encodedRefreshToken, RefreshExpiresAt: refreshToken.ExpiresAt, ExpiresAt: expiresAt}, nil
 }
 
 func validateRegistration(input RegisterInput) error {

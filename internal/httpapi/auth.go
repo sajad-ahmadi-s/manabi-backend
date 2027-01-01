@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
 )
 
 const refreshCookieName = "azmoon_saz_refresh"
@@ -263,7 +263,7 @@ func (handlers authenticationHandlers) writeSessionForClient(responseWriter http
 	if native {
 		response.RefreshToken = session.RefreshToken
 	} else {
-		handlers.setRefreshCookie(responseWriter, session.RefreshToken, session.ExpiresAt)
+		handlers.setRefreshCookie(responseWriter, session.RefreshToken, session.RefreshExpiresAt)
 	}
 	writeJSON(responseWriter, status, response)
 }

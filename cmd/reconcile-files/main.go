@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/config"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/database"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/maintenance"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/config"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/database"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/maintenance"
 )
 
 func main() {

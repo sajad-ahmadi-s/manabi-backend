@@ -42,3 +42,20 @@ func TestEffectiveLifecycleUsesServerTime(t *testing.T) {
 		})
 	}
 }
+
+func TestDescriptivePublicationRejectsObjectiveOptions(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	base := Publication{Type: TypeDescriptive, QuestionCount: 2, OpensAt: now.Add(time.Hour), ClosesAt: now.Add(2 * time.Hour), Duration: time.Minute, BookletVerified: true, NegativeMarkDenominator: 1}
+	if err := ValidatePublication(base, now); err != nil {
+		t.Fatal(err)
+	}
+	practice := base
+	practice.PracticeEnabled, practice.PracticeAttemptLimit = true, 2
+	negative := base
+	negative.NegativeMarkNumerator = 1
+	for _, publication := range []Publication{practice, negative} {
+		if err := ValidatePublication(publication, now); !errors.Is(err, ErrInvalidExam) {
+			t.Fatalf("expected invalid publication, got %v", err)
+		}
+	}
+}

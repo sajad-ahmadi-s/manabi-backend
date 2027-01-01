@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/subscriptions"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/subscriptions"
 )
 
 type subscriptionHandlers struct{ repository subscriptions.Repository }

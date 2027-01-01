@@ -33,7 +33,13 @@ func TestTokensRejectTamperedAccessToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("IssueAccess() error = %v", err)
 	}
-	tampered := encoded[:len(encoded)-1] + "x"
+	// Change a full signature character. The final character can contain padding bits.
+	index := strings.LastIndexByte(encoded, '.') + 1
+	replacement := "A"
+	if encoded[index] == 'A' {
+		replacement = "B"
+	}
+	tampered := encoded[:index] + replacement + encoded[index+1:]
 	if _, err := tokens.ParseAccess(tampered); err == nil {
 		t.Fatal("ParseAccess() error = nil for tampered token")
 	}

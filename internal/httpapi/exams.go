@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
 )
 
 type examHandlers struct {

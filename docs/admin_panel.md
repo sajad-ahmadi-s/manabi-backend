@@ -1,4 +1,4 @@
-# Internal Admin Panel
+# Manabi Internal Admin Panel
 
 The QOR5 panel is a separate staff-only process. It runs on port `8081` and
 uses the same PostgreSQL database as the mobile API. It does not accept

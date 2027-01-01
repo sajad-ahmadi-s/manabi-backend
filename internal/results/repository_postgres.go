@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
 )
 
 var (
@@ -413,7 +413,7 @@ func previewExamResults(ctx context.Context, transaction pgx.Tx, exam lockedExam
 			StudentDisplayName: attempt.StudentDisplayName,
 			Score:              decimalString(attempt.score.Value),
 			MaxScore:           decimalString(attempt.score.Maximum),
-			Percentage:         decimalString(attempt.score.Percentage),
+			Percentage:         percentageString(attempt.score.Percentage),
 			CorrectCount:       attempt.score.Correct,
 			WrongCount:         attempt.score.Wrong,
 			UnansweredCount:    attempt.score.Unanswered,
@@ -475,7 +475,7 @@ func previewDescriptiveResults(ctx context.Context, transaction pgx.Tx, exam loc
 	response := ExamResults{ExamID: exam.ID, ExamTitle: exam.Title, Attempts: make([]AttemptResult, 0, len(items))}
 	for _, item := range items {
 		percentage := new(big.Rat).Mul(item.score, big.NewRat(5, 1))
-		response.Attempts = append(response.Attempts, AttemptResult{AttemptID: item.id, StudentID: item.studentID, StudentDisplayName: item.name, Score: decimalString(item.score), MaxScore: "20.00000000", Percentage: decimalString(percentage), Rank: ranks[item.id]})
+		response.Attempts = append(response.Attempts, AttemptResult{AttemptID: item.id, StudentID: item.studentID, StudentDisplayName: item.name, Score: decimalString(item.score), MaxScore: "20.00000000", Percentage: percentageString(percentage), Rank: ranks[item.id]})
 	}
 	sort.Slice(response.Attempts, func(left, right int) bool {
 		if response.Attempts[left].Rank == response.Attempts[right].Rank {
@@ -647,6 +647,12 @@ func recordReleaseAudit(ctx context.Context, transaction pgx.Tx, organizerID, ex
 		return fmt.Errorf("record result release audit: %w", err)
 	}
 	return nil
+}
+
+// Match the persisted numeric(8,4) percentage on preview and first release.
+// Ranking continues to use the full rational score.
+func percentageString(value *big.Rat) string {
+	return normalizeDecimal(value.FloatString(4))
 }
 
 func decimalString(value *big.Rat) string {

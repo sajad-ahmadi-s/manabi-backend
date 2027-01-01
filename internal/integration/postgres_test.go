@@ -18,11 +18,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/descriptive"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/descriptive"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/results"
 )
 
 var integrationMigrations struct {
@@ -212,12 +212,19 @@ func TestPostgresDescriptiveStorageAndRelease(t *testing.T) {
 		t.Fatalf("marked score = %v, want 17.00", marked.Score)
 	}
 
+	retry, err := descriptiveRepository.Finalize(ctx, studentID, attemptID, metadata)
+	if err != nil || retry.Score != nil || retry.Feedback != nil {
+		t.Fatalf("student retry leaked unreleased grade: %+v %v", retry, err)
+	}
 	released, err := resultRepository.Release(ctx, organizerID, examID, metadata)
 	if err != nil {
 		t.Fatalf("Release(): %v", err)
 	}
 	if !released.Released || len(released.Attempts) != 1 || released.Attempts[0].Score != "17.00000000" || released.Attempts[0].Percentage != "85.00000000" {
 		t.Fatalf("released results = %#v, want one 17/20 result at 85%%", released)
+	}
+	if _, err := descriptiveRepository.Mark(ctx, organizerID, attemptID, descriptive.MarkInput{Score: big.NewRat(0, 1)}, metadata); !errors.Is(err, descriptive.ErrNotWritable) {
+		t.Fatalf("released mark changed: %v", err)
 	}
 	repeated, err := resultRepository.Release(ctx, organizerID, examID, metadata)
 	if err != nil {

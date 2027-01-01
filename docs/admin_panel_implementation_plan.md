@@ -1,4 +1,4 @@
-# Azmoon Saz Internal Admin Panel — Implementation Plan
+# Manabi Internal Admin Panel — Implementation Plan
 
 ## Goal
 
@@ -49,7 +49,7 @@ migrations/
   subscriptions. No raw table delete is permitted.
 - [x] Add an organizer profile view with its subscription state, plan limits,
   exam count, and a confirmed standard-subscription renewal action.
-- [x] Replace the default visual treatment with a responsive Azmoon Saz theme
+- [x] Replace the default visual treatment with a responsive Manabi theme
   and the complete QOR5 profile menu.
 - [x] Document local launch, run formatting/static checks, tests, migration,
   and the authenticated smoke-test procedure.

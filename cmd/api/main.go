@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/app"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/config"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/app"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/config"
 )
 
 func main() {

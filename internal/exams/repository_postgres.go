@@ -127,6 +127,26 @@ func (repository *PostgresRepository) AttachBooklet(ctx context.Context, organiz
 	if !CanEdit(lifecycle, opensAt, databaseNow) {
 		return "", ErrExamFrozen
 	}
+	// Serialize uploads across this organizer's drafts, then read committed
+	// usage under the lock. A replacement releases the old file atomically.
+	var limit, used int64
+	err = transaction.QueryRow(ctx, `SELECT storage_limit_bytes FROM subscriptions
+		WHERE organizer_id=$1 AND status='active' AND period_starts_at<=now() AND now()<period_ends_at
+		FOR UPDATE`, organizerID).Scan(&limit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrQuotaExceeded
+	}
+	if err != nil {
+		return "", fmt.Errorf("lock booklet subscription: %w", err)
+	}
+	if err := transaction.QueryRow(ctx, `SELECT COALESCE(SUM(byte_size),0) FROM files
+		WHERE owner_id=$1 AND state IN ('attached','verified') AND id IS DISTINCT FROM $2::uuid`,
+		organizerID, oldFileID).Scan(&used); err != nil {
+		return "", fmt.Errorf("count booklet storage: %w", err)
+	}
+	if input.ByteSize > limit-used {
+		return "", ErrQuotaExceeded
+	}
 	var fileID string
 	err = transaction.QueryRow(ctx, `INSERT INTO files (owner_id,purpose,object_key,original_name,media_type,byte_size,checksum_sha256,state,verified_at) VALUES ($1,'booklet',$2,$3,'application/pdf',$4,$5,'attached',now()) RETURNING id`, organizerID, input.ObjectKey, input.OriginalName, input.ByteSize, input.Checksum[:]).Scan(&fileID)
 	if err != nil {
@@ -136,7 +156,7 @@ func (repository *PostgresRepository) AttachBooklet(ctx context.Context, organiz
 		return "", fmt.Errorf("attach booklet to exam: %w", err)
 	}
 	if oldFileID != nil {
-		if _, err := transaction.Exec(ctx, `UPDATE files SET state='deleted',deleted_at=now() WHERE id=$1 AND state='attached'`, *oldFileID); err != nil {
+		if _, err := transaction.Exec(ctx, `UPDATE files SET state='deleted',deleted_at=now() WHERE id=$1 AND state IN ('attached','verified')`, *oldFileID); err != nil {
 			return "", fmt.Errorf("retire replaced booklet record: %w", err)
 		}
 	}
@@ -458,7 +478,10 @@ func (repository *PostgresRepository) Publish(ctx context.Context, organizerID, 
 	if err := transaction.QueryRow(ctx, `SELECT count(*) FROM exams WHERE organizer_id=$1 AND lifecycle IN ('scheduled','active')`, organizerID).Scan(&activeExams); err != nil {
 		return Exam{}, fmt.Errorf("count active exams: %w", err)
 	}
-	if err := transaction.QueryRow(ctx, `SELECT COALESCE(sum(quantity),0) FROM quota_reservations WHERE organizer_id=$1 AND kind='publication' AND status='active'`, organizerID).Scan(&publications); err != nil {
+	if err := transaction.QueryRow(ctx, `SELECT COALESCE(sum(q.quantity),0) FROM quota_reservations q
+		JOIN subscriptions s ON s.organizer_id=q.organizer_id
+		WHERE q.organizer_id=$1 AND q.kind='publication' AND q.status='active'
+		AND q.created_at>=s.period_starts_at AND q.created_at<s.period_ends_at`, organizerID).Scan(&publications); err != nil {
 		return Exam{}, fmt.Errorf("count publications: %w", err)
 	}
 	if activeExams >= activeLimit || publications >= publicationLimit {

@@ -30,3 +30,13 @@ func TestAssignCompetitionRanksUsesUnroundedScores(t *testing.T) {
 		t.Fatalf("AssignCompetitionRanks() = %#v, want competition ranks", ranked)
 	}
 }
+
+func TestDisplayRoundingDoesNotCreateTies(t *testing.T) {
+	ranked := AssignCompetitionRanks([]RankedResult{{AttemptID: "lower", Score: big.NewRat(1001, 1000)}, {AttemptID: "higher", Score: big.NewRat(1002, 1000)}})
+	if ranked[0].Score.FloatString(2) != ranked[1].Score.FloatString(2) || ranked[0].AttemptID != "higher" || ranked[0].Rank != 1 || ranked[1].Rank != 2 {
+		t.Fatalf("display tie affected ranks: %+v", ranked)
+	}
+	if got := percentageString(big.NewRat(-100, 9)); got != "-11.11110000" {
+		t.Fatalf("stored percentage: %s", got)
+	}
+}

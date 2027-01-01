@@ -63,10 +63,11 @@ type LoginInput struct {
 
 // Session contains the short-lived access token and a rotating refresh token.
 type Session struct {
-	Account      Account   `json:"account"`
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	Account          Account   `json:"account"`
+	AccessToken      string    `json:"access_token"`
+	RefreshToken     string    `json:"refresh_token"`
+	RefreshExpiresAt time.Time `json:"-"`
+	ExpiresAt        time.Time `json:"expires_at"`
 }
 
 var (

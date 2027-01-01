@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/go-pdf/fpdf"
 	"github.com/xuri/excelize/v2"
@@ -40,19 +41,34 @@ func RenderXLSX(result ExamResults) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-// RenderPDF creates a compact printable report. Names are written as UTF-8
-// text; deployments that require Persian shaping can embed a licensed TTF font.
+// The built-in Helvetica font cannot shape Persian. Keep identifiers and
+// scores readable and direct users to the full Unicode spreadsheet.
+func printableLabel(label, fallback string) string {
+	if strings.IndexFunc(label, func(r rune) bool { return r > 255 }) >= 0 {
+		return fallback
+	}
+	return strings.Map(func(r rune) rune {
+		if r < ' ' {
+			return ' '
+		}
+		return r
+	}, label)
+}
+
+// RenderPDF creates a compact printable report.
 func RenderPDF(result ExamResults) ([]byte, error) {
 	document := fpdf.New("P", "mm", "A4", "")
 	document.SetTitle("Exam results", false)
 	document.AddPage()
 	document.SetFont("Helvetica", "B", 16)
-	document.CellFormat(0, 10, result.ExamTitle, "", 1, "L", false, 0, "")
+	encode := document.UnicodeTranslatorFromDescriptor("")
+	document.MultiCell(0, 9, encode(printableLabel(result.ExamTitle, "Exam results - see XLSX for title")), "", "L", false)
 	document.SetFont("Helvetica", "", 10)
 	document.CellFormat(0, 8, "Student results", "", 1, "L", false, 0, "")
 	for _, attempt := range result.Attempts {
-		line := fmt.Sprintf("%s | %s | %s/%s | %s%% | rank %s", attempt.StudentID, attempt.StudentDisplayName, attempt.Score, attempt.MaxScore, attempt.Percentage, strconv.Itoa(attempt.Rank))
-		document.CellFormat(0, 7, line, "", 1, "L", false, 0, "")
+		line := fmt.Sprintf("%s | %s | %s/%s | %s%% | rank %s", attempt.StudentID, printableLabel(attempt.StudentDisplayName, "[name in XLSX]"), attempt.Score, attempt.MaxScore, attempt.Percentage, strconv.Itoa(attempt.Rank))
+		document.MultiCell(0, 6, encode(line), "", "L", false)
+		document.Ln(2)
 	}
 	var output bytes.Buffer
 	if err := document.Output(&output); err != nil {

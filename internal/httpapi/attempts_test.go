@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/attempts"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/attempts"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
 )
 
 func TestSaveAnswerRequiresBothMutationFields(t *testing.T) {
@@ -180,7 +180,7 @@ func (attemptRepositoryStub) SaveAnswer(context.Context, string, string, int, in
 	return attempts.Attempt{}, nil
 }
 
-func (attemptRepositoryStub) Submit(context.Context, string, string, auth.RequestMeta) (attempts.Attempt, error) {
+func (attemptRepositoryStub) Submit(context.Context, string, string, auth.RequestMeta, ...int) (attempts.Attempt, error) {
 	return attempts.Attempt{}, nil
 }
 

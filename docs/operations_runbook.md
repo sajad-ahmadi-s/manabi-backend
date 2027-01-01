@@ -13,8 +13,14 @@ Use a versioned, encrypted `pg_dump` before migrations. Restore into an isolated
 database first, apply migrations, and verify `/readyz` plus a test login before
 promoting the restored instance.
 
-The repository includes a repeatable verification script. It requires two
-explicit URLs so a restore cannot accidentally target the live database:
+The repository includes a repeatable verification script. It checks the
+PostgreSQL cluster identifier and database OID through both connections before
+backup and again before restore. It refuses matching or unverifiable identities.
+Use stable, direct connections to a source and a distinct disposable target.
+Routing changes between checks and restore cannot be ruled out by the script.
+The restore uses `pg_restore --clean` and can drop objects in its target.
+The database roles must be allowed to call `pg_control_system()` and inspect
+`pg_database`. A denied or unsupported identity query stops verification.
 
 ```bash
 # Database being backed up.

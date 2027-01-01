@@ -1,10 +1,10 @@
 # Local Development: Docker, PostgreSQL, API, and Admin Panel
 
-This guide explains the recommended local setup for the Azmoon Saz backend.
+This guide explains the recommended local setup for the Manabi backend.
 Run all commands from the backend root:
 
 ```bash
-cd /Users/masishta/Development/projects/azmoon_saz_backend
+cd /Users/masishta/Development/projects/manabi_backend
 ```
 
 The commands below are intentionally shown in the order they should be run.
@@ -155,7 +155,7 @@ and revoke existing sessions after the password is changed.
 Open a second terminal and run:
 
 ```bash
-cd /Users/masishta/Development/projects/azmoon_saz_backend
+cd /Users/masishta/Development/projects/manabi_backend
 export DATABASE_URL='postgres://azmoon_saz:azmoon_saz@localhost:5433/azmoon_saz?sslmode=disable'
 export APP_ADMIN_BOOTSTRAP_EMAIL='admin@example.com'
 export APP_ADMIN_BOOTSTRAP_PASSWORD='ChangeThisAdminPassword2026'

@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/config"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/config"
 )
 
 // Application owns the internal admin server and its database connection.
@@ -83,7 +83,7 @@ func New(ctx context.Context, configuration config.AdminConfig, logger *slog.Log
 func newHandler(database *gorm.DB, configuration config.AdminConfig, logger *slog.Logger) (http.Handler, error) {
 	panel := presets.New().
 		DataOperator(gorm2op.DataOperator(database)).
-		BrandTitle("Azmoon Saz").
+		BrandTitle("Manabi").
 		BrandFunc(adminBrand).
 		AssetFunc(injectAdminTheme).
 		ProgressBarColor("#2563eb")

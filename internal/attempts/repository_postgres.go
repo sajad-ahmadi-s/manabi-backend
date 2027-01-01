@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
 )
 
 var (
@@ -41,6 +41,7 @@ type ExamLink struct {
 // Attempt is the participant-safe server snapshot. AnswerRevision is the
 // optimistic-concurrency token required for every answer mutation.
 type Attempt struct {
+	ServerTime     time.Time   `json:"server_time"`
 	ID             string      `json:"id"`
 	ExamID         string      `json:"exam_id"`
 	Status         Status      `json:"status"`
@@ -77,7 +78,7 @@ type Booklet struct {
 	ByteSize     int64
 }
 
-// Repository is the persistence boundary for student main attempts.
+// Repository is the persistence boundary for student main and practice attempts.
 type Repository interface {
 	ResolveExamLink(context.Context, string) (ExamLink, error)
 	ListForStudent(context.Context, string) ([]Summary, error)
@@ -85,7 +86,7 @@ type Repository interface {
 	Get(context.Context, string, string) (Attempt, error)
 	OpenBooklet(context.Context, string, string, auth.RequestMeta) (Booklet, error)
 	SaveAnswer(context.Context, string, string, int, int, int, auth.RequestMeta) (Attempt, error)
-	Submit(context.Context, string, string, auth.RequestMeta) (Attempt, error)
+	Submit(context.Context, string, string, auth.RequestMeta, ...int) (Attempt, error)
 }
 
 func (repository *PostgresRepository) ListForStudent(ctx context.Context, studentID string) ([]Summary, error) {
@@ -226,14 +227,31 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 		if err != nil {
 			return Attempt{}, err
 		}
+	}
+	// A main attempt is permanent. Only an unfinished practice can be resumed.
+	if found && (mode == ModeMain || existing.Status == StatusInProgress) {
 		if err := transaction.Commit(ctx); err != nil {
 			return Attempt{}, fmt.Errorf("commit restored attempt: %w", err)
 		}
+		existing.ServerTime = databaseNow
 		return existing, nil
 	}
+	// The exam lock serializes the count and insert. A denied retry must
+	// still persist a timeout discovered above.
+	denyStart := func(reason error) (Attempt, error) {
+		if found {
+			if err := transaction.Commit(ctx); err != nil {
+				return Attempt{}, fmt.Errorf("commit expired practice: %w", err)
+			}
+		}
+		return Attempt{}, reason
+	}
 	if mode == "practice" {
+		if examType != exams.TypeMultipleChoice {
+			return denyStart(ErrQuotaExceeded)
+		}
 		if !practiceEnabled || practiceAttemptLimit <= 0 {
-			return Attempt{}, ErrQuotaExceeded
+			return denyStart(ErrQuotaExceeded)
 		}
 		var practiceCount int
 		if err := transaction.QueryRow(ctx, `
@@ -243,17 +261,17 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 			return Attempt{}, fmt.Errorf("count practice attempts: %w", err)
 		}
 		if practiceCount >= practiceAttemptLimit {
-			return Attempt{}, ErrQuotaExceeded
+			return denyStart(ErrQuotaExceeded)
 		}
 	}
 
 	effective, err := exams.EffectiveLifecycle(lifecycle, opensAt, closesAt, databaseNow)
 	if err != nil || effective != exams.LifecycleActive {
-		return Attempt{}, ErrNotOpen
+		return denyStart(ErrNotOpen)
 	}
 	deadlineAt, err := DeadlineAt(opensAt, closesAt, databaseNow, time.Duration(durationSecond)*time.Second)
 	if err != nil {
-		return Attempt{}, err
+		return denyStart(err)
 	}
 
 	if mode == "practice" {
@@ -269,6 +287,7 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 		if err != nil {
 			return Attempt{}, fmt.Errorf("create practice attempt: %w", err)
 		}
+		created.ServerTime = databaseNow
 		created.Answers = map[int]int{}
 		if err := recordAudit(ctx, transaction, studentID, "attempt.practice_started", created.ID, metadata); err != nil {
 			return Attempt{}, err
@@ -340,6 +359,7 @@ func (repository *PostgresRepository) StartOrRestore(ctx context.Context, studen
 	if err != nil {
 		return Attempt{}, fmt.Errorf("create main attempt: %w", err)
 	}
+	created.ServerTime = databaseNow
 	created.Answers = map[int]int{}
 	if err := recordAudit(ctx, transaction, studentID, "attempt.main_started", created.ID, metadata); err != nil {
 		return Attempt{}, err
@@ -371,7 +391,7 @@ func (repository *PostgresRepository) Get(ctx context.Context, studentID, attemp
 	return attempt, nil
 }
 
-// OpenBooklet authorizes an active main attempt to read its immutable booklet.
+// OpenBooklet authorizes an active main or practice attempt to read its immutable booklet.
 // The object key is intentionally never returned to an API client.
 func (repository *PostgresRepository) OpenBooklet(ctx context.Context, studentID, attemptID string, metadata auth.RequestMeta) (Booklet, error) {
 	transaction, err := repository.pool.Begin(ctx)
@@ -449,17 +469,8 @@ func (repository *PostgresRepository) SaveAnswer(ctx context.Context, studentID,
 	if questionNumber > questionCount {
 		return Attempt{}, ErrInvalidAnswer
 	}
-	var examType exams.Type
-	if err := transaction.QueryRow(ctx, `
-		SELECT exam.type
-		FROM exam_attempts attempt
-		JOIN exams exam ON exam.id = attempt.exam_id
-		WHERE attempt.id = $1
-	`, attemptID).Scan(&examType); err != nil {
-		return Attempt{}, fmt.Errorf("load attempt exam type: %w", err)
-	}
-	if examType != exams.TypeMultipleChoice {
-		return Attempt{}, ErrUnsupportedExam
+	if err := requireObjectiveAttempt(ctx, transaction, attemptID); err != nil {
+		return Attempt{}, err
 	}
 	nextRevision, err := NextRevision(attempt.AnswerRevision, expectedRevision)
 	if err != nil {
@@ -496,7 +507,23 @@ func (repository *PostgresRepository) SaveAnswer(ctx context.Context, studentID,
 	return attempt, nil
 }
 
-func (repository *PostgresRepository) Submit(ctx context.Context, studentID, attemptID string, metadata auth.RequestMeta) (Attempt, error) {
+func requireObjectiveAttempt(ctx context.Context, transaction pgx.Tx, attemptID string) error {
+	var examType exams.Type
+	if err := transaction.QueryRow(ctx, `
+		SELECT exam.type
+		FROM exam_attempts attempt
+		JOIN exams exam ON exam.id = attempt.exam_id
+		WHERE attempt.id = $1
+	`, attemptID).Scan(&examType); err != nil {
+		return fmt.Errorf("load attempt exam type: %w", err)
+	}
+	if examType != exams.TypeMultipleChoice {
+		return ErrUnsupportedExam
+	}
+	return nil
+}
+
+func (repository *PostgresRepository) Submit(ctx context.Context, studentID, attemptID string, metadata auth.RequestMeta, expectedRevision ...int) (Attempt, error) {
 	transaction, err := repository.pool.Begin(ctx)
 	if err != nil {
 		return Attempt{}, fmt.Errorf("begin attempt submission: %w", err)
@@ -506,6 +533,12 @@ func (repository *PostgresRepository) Submit(ctx context.Context, studentID, att
 	attempt, databaseNow, err := loadOwnedAttempt(ctx, transaction, studentID, attemptID)
 	if err != nil {
 		return Attempt{}, err
+	}
+	if err := requireObjectiveAttempt(ctx, transaction, attemptID); err != nil {
+		return Attempt{}, err
+	}
+	if len(expectedRevision) > 0 && expectedRevision[0] != attempt.AnswerRevision {
+		return Attempt{}, ErrStaleRevision
 	}
 	if attempt.Status == StatusSubmitted {
 		if err := transaction.Commit(ctx); err != nil {
@@ -546,6 +579,7 @@ func loadAttemptForStudent(ctx context.Context, transaction pgx.Tx, studentID, e
 		SELECT id, exam_id, status, started_at, deadline_at, submitted_at, answer_revision
 		FROM exam_attempts
 		WHERE exam_id = $1 AND student_id = $2 AND mode = $3
+		  AND (mode = 'main' OR status = 'in_progress')
 		FOR UPDATE
 	`, examID, studentID, mode).Scan(
 		&attempt.ID,
@@ -576,7 +610,7 @@ func loadOwnedAttempt(ctx context.Context, transaction pgx.Tx, studentID, attemp
 	err := transaction.QueryRow(ctx, `
 		SELECT id, exam_id, status, started_at, deadline_at, submitted_at, answer_revision, now()
 		FROM exam_attempts
-		WHERE id = $1 AND student_id = $2 AND mode = 'main'
+		WHERE id = $1 AND student_id = $2 AND mode IN ('main', 'practice')
 		FOR UPDATE
 	`, attemptID, studentID).Scan(
 		&attempt.ID,
@@ -597,6 +631,7 @@ func loadOwnedAttempt(ctx context.Context, transaction pgx.Tx, studentID, attemp
 	if err := loadAnswers(ctx, transaction, &attempt); err != nil {
 		return Attempt{}, time.Time{}, err
 	}
+	attempt.ServerTime = databaseNow
 	return attempt, databaseNow, nil
 }
 

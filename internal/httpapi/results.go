@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/results"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/results"
 )
 
 type resultHandlers struct {

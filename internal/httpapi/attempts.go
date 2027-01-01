@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/attempts"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/files"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/attempts"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/files"
 )
 
 type attemptHandlers struct {
@@ -79,6 +79,10 @@ func (handlers attemptHandlers) startOrRestore(responseWriter http.ResponseWrite
 		mode,
 		requestMetadata(request),
 	)
+	if mode == "practice" && errors.Is(err, attempts.ErrQuotaExceeded) {
+		writeError(responseWriter, http.StatusConflict, "participant_quota_exceeded", "No more practice attempts are available for this exam.")
+		return
+	}
 	if err != nil {
 		writeAttemptError(responseWriter, err, "exam")
 		return
@@ -190,11 +194,17 @@ func (handlers attemptHandlers) submit(responseWriter http.ResponseWriter, reque
 		writeError(responseWriter, http.StatusNotFound, "attempt_not_found", "The requested attempt was not found.")
 		return
 	}
+	revision, err := strconv.Atoi(request.URL.Query().Get("expected_revision"))
+	if err != nil || revision < 0 {
+		writeError(responseWriter, http.StatusBadRequest, "invalid_request", "A valid expected revision is required.")
+		return
+	}
 	attempt, err := handlers.repository.Submit(
 		request.Context(),
 		student.ID,
 		request.PathValue("attemptID"),
 		requestMetadata(request),
+		revision,
 	)
 	if err != nil {
 		writeAttemptError(responseWriter, err, "attempt")

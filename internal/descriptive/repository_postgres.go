@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/auth"
-	"github.com/sajad-ahmadi-s/azmoon-saz-backend/internal/exams"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/auth"
+	"github.com/sajad-ahmadi-s/manabi-backend/internal/exams"
 )
 
 var (
@@ -116,10 +116,28 @@ func (repository *PostgresRepository) AddImage(ctx context.Context, studentID, a
 	if input.ByteSize <= 0 || input.ByteSize > MaximumImageBytes || count >= MaximumImageCount || bytes+input.ByteSize > MaximumAttemptImageBytes {
 		return Image{}, ErrInvalidImage
 	}
-	var position int
-	if err := transaction.QueryRow(ctx, `SELECT COALESCE(max(position), -1) + 1 FROM descriptive_answer_images WHERE attempt_id = $1`, attemptID).Scan(&position); err != nil {
-		return Image{}, fmt.Errorf("allocate descriptive image position: %w", err)
+	// Earlier deletions can leave gaps. Compact in ascending order under
+	// the attempt lock so that every move targets a free unique position.
+	rows, err := transaction.Query(ctx, `SELECT id, position FROM descriptive_answer_images WHERE attempt_id = $1 ORDER BY position`, attemptID)
+	if err != nil {
+		return Image{}, fmt.Errorf("load answer positions: %w", err)
 	}
+	positions, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
+		ID       string
+		Position int
+	}])
+	if err != nil {
+		return Image{}, fmt.Errorf("read answer positions: %w", err)
+	}
+	for index, page := range positions {
+		if page.Position == index {
+			continue
+		}
+		if _, err := transaction.Exec(ctx, `UPDATE descriptive_answer_images SET position = $2 WHERE id = $1`, page.ID, index); err != nil {
+			return Image{}, fmt.Errorf("compact answer positions: %w", err)
+		}
+	}
+	position := count
 	var image Image
 	var fileID string
 	err = transaction.QueryRow(ctx, `
@@ -207,7 +225,10 @@ func (repository *PostgresRepository) Finalize(ctx context.Context, studentID, a
 		return Attempt{}, err
 	}
 	if attempt.Status == "submitted" {
-		return repository.loadAttemptAfterCommit(ctx, transaction, attemptID)
+		if err := transaction.Commit(ctx); err != nil {
+			return Attempt{}, fmt.Errorf("commit repeated submission: %w", err)
+		}
+		return repository.studentSubmission(ctx, attemptID)
 	}
 	if err := ensureWritable(attempt); err != nil {
 		return Attempt{}, err
@@ -232,10 +253,38 @@ func (repository *PostgresRepository) Finalize(ctx context.Context, studentID, a
 	if err := transaction.Commit(ctx); err != nil {
 		return Attempt{}, fmt.Errorf("commit descriptive finalization: %w", err)
 	}
-	return repository.loadAttempt(ctx, attemptID)
+	return repository.studentSubmission(ctx, attemptID)
 }
 
 func (repository *PostgresRepository) ListForOrganizer(ctx context.Context, organizerID, examID string) ([]Attempt, error) {
+	var owned bool
+	if err := repository.pool.QueryRow(ctx, `SELECT EXISTS (
+  SELECT 1 FROM exams WHERE id = $1 AND organizer_id = $2 AND type = 'descriptive'
+ )`, examID, organizerID).Scan(&owned); err != nil {
+		return nil, fmt.Errorf("verify written exam: %w", err)
+	}
+	if !owned {
+		return nil, ErrNotFound
+	}
+
+	// Settle expired submissions even when the student never reconnects.
+	// A prior attempt read may already have changed the status to timed_out.
+	if _, err := repository.pool.Exec(ctx, `
+  WITH expired AS (
+   UPDATE exam_attempts SET status = 'timed_out', updated_at = now()
+   WHERE exam_id = $1 AND mode = 'main' AND status = 'in_progress' AND deadline_at <= now()
+   RETURNING id, deadline_at
+  ), settled AS (
+   SELECT id, deadline_at FROM expired
+   UNION ALL
+   SELECT id, deadline_at FROM exam_attempts
+   WHERE exam_id = $1 AND mode = 'main' AND status = 'timed_out'
+  )
+  UPDATE descriptive_answer_images image SET frozen_at = settled.deadline_at
+  FROM settled WHERE image.attempt_id = settled.id AND image.frozen_at IS NULL
+ `, examID); err != nil {
+		return nil, fmt.Errorf("settle written attempts: %w", err)
+	}
 	rows, err := repository.pool.Query(ctx, `
 		SELECT attempt.id, attempt.exam_id, attempt.student_id, account.display_name,
 		       attempt.status, attempt.deadline_at, attempt.submitted_at,
@@ -258,14 +307,48 @@ func (repository *PostgresRepository) ListForOrganizer(ctx context.Context, orga
 		if err := rows.Scan(&item.ID, &item.ExamID, &item.StudentID, &item.StudentName, &item.Status, &item.DeadlineAt, &item.SubmittedAt, &item.Score, &item.Feedback); err != nil {
 			return nil, fmt.Errorf("scan descriptive attempt: %w", err)
 		}
-		item.Images, err = repository.loadImages(ctx, item.ID)
-		if err != nil {
-			return nil, err
-		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate descriptive attempts: %w", err)
+	}
+	rows.Close()
+	if len(items) == 0 {
+		return items, nil
+	}
+	images, err := repository.pool.Query(ctx, `
+		SELECT image.attempt_id, image.id, image.position, file.object_key,
+		       file.original_name, file.media_type, file.byte_size, image.frozen_at
+		FROM descriptive_answer_images image
+		JOIN files file ON file.id = image.file_id
+		JOIN exam_attempts attempt ON attempt.id = image.attempt_id
+		JOIN exams exam ON exam.id = attempt.exam_id
+		WHERE exam.id = $1 AND exam.organizer_id = $2 AND exam.type = 'descriptive'
+		  AND attempt.mode = 'main' AND attempt.status IN ('submitted', 'timed_out')
+		  AND file.state = 'attached'
+		ORDER BY image.attempt_id, image.position
+	`, examID, organizerID)
+	if err != nil {
+		return nil, fmt.Errorf("list written image metadata: %w", err)
+	}
+	defer images.Close()
+	byAttempt := make(map[string][]Image)
+	for images.Next() {
+		var id string
+		var image Image
+		if err := images.Scan(&id, &image.ID, &image.Position, &image.ObjectKey, &image.OriginalName, &image.MediaType, &image.ByteSize, &image.FrozenAt); err != nil {
+			return nil, fmt.Errorf("scan written image metadata: %w", err)
+		}
+		byAttempt[id] = append(byAttempt[id], image)
+	}
+	if err := images.Err(); err != nil {
+		return nil, fmt.Errorf("iterate written image metadata: %w", err)
+	}
+	for i := range items {
+		items[i].Images = byAttempt[items[i].ID]
+		if items[i].Images == nil {
+			items[i].Images = []Image{}
+		}
 	}
 	return items, nil
 }
@@ -305,7 +388,7 @@ func (repository *PostgresRepository) ListForStudent(ctx context.Context, studen
 }
 
 func (repository *PostgresRepository) Mark(ctx context.Context, organizerID, attemptID string, input MarkInput, metadata auth.RequestMeta) (Attempt, error) {
-	if err := ValidateScore(input.Score); err != nil {
+	if err := ValidateScore(input.Score); input.Score == nil || err != nil {
 		return Attempt{}, ErrInvalidMark
 	}
 	if len([]rune(input.Feedback)) > 4000 {
@@ -317,14 +400,14 @@ func (repository *PostgresRepository) Mark(ctx context.Context, organizerID, att
 	}
 	defer func() { _ = transaction.Rollback(ctx) }()
 	var examType exams.Type
-	var studentID, examID, status string
+	var studentID, examID, status, lifecycle string
 	var databaseNow time.Time
 	err = transaction.QueryRow(ctx, `
-		SELECT exam.type, exam.id, attempt.student_id, attempt.status, now()
+		SELECT exam.type, exam.id, attempt.student_id, attempt.status, exam.lifecycle, now()
 		FROM exam_attempts attempt JOIN exams exam ON exam.id = attempt.exam_id
 		WHERE attempt.id = $1 AND exam.organizer_id = $2 AND attempt.mode = 'main'
-		FOR UPDATE OF attempt
-	`, attemptID, organizerID).Scan(&examType, &examID, &studentID, &status, &databaseNow)
+		FOR UPDATE OF exam
+	`, attemptID, organizerID).Scan(&examType, &examID, &studentID, &status, &lifecycle, &databaseNow)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Attempt{}, ErrNotFound
 	}
@@ -334,7 +417,7 @@ func (repository *PostgresRepository) Mark(ctx context.Context, organizerID, att
 	if examType != exams.TypeDescriptive {
 		return Attempt{}, ErrUnsupported
 	}
-	if status != "submitted" && status != "timed_out" {
+	if lifecycle == "finalized" || (status != "submitted" && status != "timed_out") {
 		return Attempt{}, ErrNotWritable
 	}
 	if _, err := transaction.Exec(ctx, `
@@ -381,11 +464,12 @@ func ensureWritable(attempt lockedAttempt) error {
 	return nil
 }
 
-func (repository *PostgresRepository) loadAttemptAfterCommit(ctx context.Context, transaction pgx.Tx, attemptID string) (Attempt, error) {
-	if err := transaction.Commit(ctx); err != nil {
-		return Attempt{}, fmt.Errorf("commit idempotent descriptive submission: %w", err)
-	}
-	return repository.loadAttempt(ctx, attemptID)
+// Only the result endpoint may expose released grading data to students.
+func (repository *PostgresRepository) studentSubmission(ctx context.Context, attemptID string) (Attempt, error) {
+	item, err := repository.loadAttempt(ctx, attemptID)
+	item.Score = nil
+	item.Feedback = nil
+	return item, err
 }
 
 func (repository *PostgresRepository) loadAttempt(ctx context.Context, attemptID string) (Attempt, error) {
